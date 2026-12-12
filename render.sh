@@ -17,9 +17,9 @@ cd github-render
 bash render.sh
 
 if [ -f qc.sh ]; then
-echo "=== QC (qc.sh) ==="
+echo "=== QC (qc.sh, timeout 180s) ==="
 set +e
-bash qc.sh
+timeout 180 bash qc.sh
 qc_status=$?
 set -e
 echo "QC_EXIT=$qc_status"
@@ -28,16 +28,8 @@ echo "qc.sh tidak ditemukan di github-render/"
 fi
 cd ..
 
-found=0
-while IFS= read -r -d '' f; do
-cp -v "$f" output/
-found=1
-done < <(find github-render -type f -iname '*.mp4' -print0)
-
-if [ "$found" -eq 0 ]; then
-echo "Tidak ada MP4 hasil render di github-render/"
-exit 1
-fi
+ls -lh github-render/output/
+cp -v github-render/output/*.mp4 output/
 
 ls -lh output/
 for f in output/*.mp4; do
