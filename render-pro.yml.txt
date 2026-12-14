@@ -41,30 +41,40 @@ jobs:
         with:
           path: ~/apt-cache
           key: apt-ffmpeg-${{ runner.os }}-v1
+          restore-keys: |
+            apt-ffmpeg-${{ runner.os }}-
       - name: Install ffmpeg + dependensi Python
         run: |
-          mkdir -p ~/apt-cache
+          mkdir -p ~/apt-cache/partial
           sudo apt-get update -qq
           sudo apt-get install -y -qq -o Dir::Cache::Archives=$HOME/apt-cache ffmpeg fonts-dejavu-core
           pip install -q -r tools/requirements.txt
           ffmpeg -version | head -1
       - name: Render 1 file + QC Pro (mastering dulu di script render)
-        run: bash render-pro.sh "${{ matrix.script }}" "${{ matrix.file }}"
+        env:
+          SCRIPT: ${{ matrix.script }}
+          NAMA: ${{ matrix.file }}
+        run: bash render-pro.sh "$SCRIPT" "$NAMA"
       - name: Ringkasan QC
         if: always()
+        env:
+          NAMA: ${{ matrix.file }}
         run: |
-          echo "## QC ${{ matrix.file }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "## QC $NAMA" >> "$GITHUB_STEP_SUMMARY"
           echo '```json' >> "$GITHUB_STEP_SUMMARY"
-          cat "output/qc-${{ matrix.file }}.json" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "QC tidak ada" >> "$GITHUB_STEP_SUMMARY"
+          cat "output/qc-$NAMA.json" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "QC tidak ada" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-      - name: Artifact per file (MP4 + QC)
+      - name: Artifact per file (MP4/audio mastering + QC JSON + frame QC JPG)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: render-pro-${{ matrix.file }}
           path: |
             output/*.mp4
+            output/*.m4a
+            output/*.wav
+            output/*.jpg
             output/qc-${{ matrix.file }}.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
           compression-level: 0
