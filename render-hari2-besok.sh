@@ -11,6 +11,9 @@
 set -euo pipefail
 python3 -c "import PIL, numpy" 2>/dev/null || pip install -q pillow numpy
 cd asmr-nomove
+# Preflight cepat: compose 5 frame QC dulu. Crash compose (mis. fungsi
+# asap duplikat menimpa definisi) gagal di detik awal, bukan di encode.
+STILL=1 python3 render_hari2_besok.py
 python3 render_hari2_besok.py
 mkdir -p ../output
 cp asmr-live-hari2-BESOK-DAPUR-KAYU-MALAM-NOMOVE-asap-kopi-seamless-60dtk.mp4 qc-hari2-besok-*.jpg qc-hari2-besok-audio.json ../output/

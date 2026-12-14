@@ -151,36 +151,6 @@ def draw_precip(frame_np, t):
     return frame_np * (1 - alpha) + la[:, :, :3] * alpha
 
 
-# ================= ASAP KOPI mengepul halus (cangkir enamel meja kiri) =================
-# Rim cangkir cx=222 y=498. ROI saja x120-330 y300-515: api/jendela/hewan/
-# subscribe tidak tersentuh. Periode pita 3/4/6 dtk membagi 60 -> seam mulus.
-def draw_steam(frame_np, t):
-    RX0, RY0, RX1, RY1, CX, RIM_Y = 120, 300, 330, 515, 222, 498
-    layer = Image.new("L", (RX1 - RX0, RY1 - RY0), 0)
-    d = ImageDraw.Draw(layer)
-    for ri, (per, phase0, xoff) in enumerate(
-            [(4.0, 0.0, -16), (6.0, 0.33, 0), (3.0, 0.62, 15), (6.0, 0.81, -6)]):
-        for k in range(70):
-            age = ((t / per) + phase0 + k / 70) % 1.0
-            y = RIM_Y - age * 155
-            wave = math.sin(age * 7.0 - 2 * math.pi * t / per + ri * 2.0)
-            wave2 = math.sin(age * 3.1 - 2 * math.pi * t / per + ri)
-            x = (CX + xoff * (1 - age * 0.55) + wave * (3 + 15 * age)
-                 + wave2 * (2 + 6 * age) + age * age * 10)
-            r = 3.0 + 13 * age
-            env = (1 - math.exp(-age * 9)) * (1 - age) ** 0.65
-            a = int(84 * env)
-            if a <= 2:
-                continue
-            d.ellipse([x - r - RX0, y - r * 1.5 - RY0,
-                       x + r - RX0, y + r * 1.5 - RY0], fill=a)
-    layer = layer.filter(ImageFilter.GaussianBlur(4.2))
-    alpha = np.clip(np.asarray(layer, dtype=np.float32)[:, :, None] / 255.0, 0, 0.34)
-    col = np.array([196, 204, 214], dtype=np.float32)
-    roi = frame_np[RY0:RY1, RX0:RX1].astype(np.float32)
-    frame_np[RY0:RY1, RX0:RX1] = np.clip(roi * (1 - alpha) + col * alpha, 0, 255)
-    return frame_np
-
 # ================= NAPAS PERUT sinus halus subpiksel, torso saja =================
 def belly(frame_np, cx, cy, rx, ry, amp_px, phase):
     x0, x1 = int(cx - rx), int(cx + rx)
@@ -254,7 +224,6 @@ def compose(i):
     region = frame[FY:FY + FH, FX:FX + FW]
     frame[FY:FY + FH, FX:FX + FW] = region * (1 - mask) + comp * mask
     frame = draw_precip(frame, t)
-    frame = draw_steam(frame, t)  # asap kopi, ROI cangkir saja
     for cx, cy, rx, ry, amp, period, ph in (DOG, CAT):
         frame = belly(frame, cx, cy, rx, ry, amp,
                       0.5 + 0.5 * math.sin(2 * math.pi * t / period + ph))
