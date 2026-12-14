@@ -61,7 +61,7 @@ def belly(frame,cx,cy,rx,ry,amp):
 # --- SUARA kretek super halus, TANPA hujan/jangkrik/desis ---
 # utama 20-82dtk + kretek detail loop pelan; dehiss+lowpass+kompresor+loudnorm kalem
 subprocess.run(["ffmpeg","-hide_banner","-loglevel","error","-y",
-  "-ss","20","-t","62","-i","suara-api-utama.mp3",
+  "-t","62","-i","suara-api-utama.mp3",
   "-stream_loop","-1","-t","62","-i","suara-kretek.mp3",
   "-filter_complex",
   "[0:a]volume=1.0[a0];[1:a]volume=0.35[a1];[a0][a1]amix=inputs=2:normalize=0,"
