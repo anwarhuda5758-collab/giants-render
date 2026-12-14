@@ -1,4 +1,4 @@
-import base64, math, os, subprocess
+import base64, math, os, subprocess, sys
 from PIL import Image, ImageDraw, ImageFilter
 D=os.path.dirname(os.path.abspath(__file__)); os.chdir(D)
 for f in os.listdir(D):
@@ -19,7 +19,13 @@ def belly(frame,cx,cy,rx,ry,amp):
     mask=Image.new("L",(w,h),0); ImageDraw.Draw(mask).ellipse([4,4,w-4,h-4],fill=255)
     mask=mask.filter(ImageFilter.GaussianBlur(10))
     frame.paste(scaled,(x0,y0),mask)
-for name,(base,fire,bellies) in SCENES.items():
+# Render paralel per file: arg nama suasana = render 1 file saja.
+# Tanpa arg = semua suasana (kompatibel cara lama).
+ONLY=sys.argv[1:] or list(SCENES)
+unknown=[n for n in ONLY if n not in SCENES]
+assert not unknown, f"suasana tidak dikenal: {unknown}, pilihan: {list(SCENES)}"
+for name in ONLY:
+    base,fire,bellies=SCENES[name]
     im=Image.open(base).convert("RGB").resize((1280,720),Image.LANCZOS)
     fx,fy,fw,fh=fire
     # api: crop tetap, posisi TIDAK PERNAH berubah; loop silang 10 dtk mulus
