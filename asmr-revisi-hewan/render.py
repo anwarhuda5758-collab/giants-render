@@ -23,22 +23,30 @@ for name,(base,fire,bellies) in SCENES.items():
     im=Image.open(base).convert("RGB").resize((1280,720),Image.LANCZOS)
     fx,fy,fw,fh=fire
     # api: crop tetap, posisi TIDAK PERNAH berubah; loop silang 10 dtk mulus
-    subprocess.run(["ffmpeg","-hide_banner","-loglevel","error","-y","-stream_loop","-1","-t",str(DUR),"-i","api.mp4",
-      "-filter_complex",f"[0:v]split[a][b];[a]trim=0:10,setpts=PTS-STARTPTS[x];[b]trim=10:20,setpts=PTS-STARTPTS[y];[x][y]xfade=transition=fade:duration=1:offset=9,scale={fw}:{fh},fps={FPS}[v]",
-      "-map","[v]","-c:v","rawvideo","-pix_fmt","rgb24",f"api-{name}.raw"],check=True)
+    # crop mempertahankan rasio (cover), tanpa scale paksa
+    subprocess.run(["ffmpeg","-hide_banner","-loglevel","error","-y","-t","10","-i","api.mp4",
+      "-vf",f"scale={fw}:{fh}:force_original_aspect_ratio=increase,crop={fw}:{fh},fps={FPS}",
+      "-c:v","rawvideo","-pix_fmt","rgb24",f"api-{name}.raw"],check=True)
     raw=open(f"api-{name}.raw","rb").read(); fsize=fw*fh*3
     out=f"asmr-{name}-anjing-kucing-PREVIEW-30dtk.mp4"
     p=subprocess.Popen(["ffmpeg","-hide_banner","-loglevel","error","-y","-f","rawvideo","-pix_fmt","rgb24","-s","1280x720","-r",str(FPS),"-i","-",
-      "-i",f"suara-{name}.mp3","-t",str(DUR),"-c:v","libx264","-pix_fmt","yuv420p","-crf","20","-preset","medium","-c:a","aac","-b:a","160k","-shortest",out],stdin=subprocess.PIPE)
+      "-i",f"suara-{name}.mp3","-t",str(DUR),"-c:v","libx264","-pix_fmt","yuv420p","-crf","20","-preset","medium","-af","alimiter=limit=0.89","-c:a","aac","-b:a","160k","-shortest",out],stdin=subprocess.PIPE)
     for i in range(FPS*DUR):
         t=i/FPS; frame=im.copy()
-        off=(i%(FPS*10))*fsize
-        frame.paste(Image.frombytes("RGB",(fw,fh),raw[off:off+fsize]),(fx,fy))
+        # loop 9 dtk mulus: detik terakhir crossfade ke awal loop, posisi api terkunci
+        j=i%(FPS*9); off=(j+FPS)*fsize
+        fire_im=Image.frombytes("RGB",(fw,fh),raw[off:off+fsize])
+        if j>=FPS*8:
+            boff=(j-FPS*8)*fsize
+            fire_im=Image.blend(fire_im,Image.frombytes("RGB",(fw,fh),raw[boff:boff+fsize]),(j-FPS*8)/FPS)
+        fmask=Image.new("L",(fw,fh),0); ImageDraw.Draw(fmask).rounded_rectangle([0,0,fw-1,fh-1],radius=28,fill=255)
+        frame.paste(fire_im,(fx,fy),fmask.filter(ImageFilter.GaussianBlur(6)))
         for cx,cy,rx,ry,ph,per in bellies:
             amp=0.5+0.5*math.sin(2*math.pi*t/per+ph)
             belly(frame,cx,cy,rx,ry,amp)
         if i in (0,FPS*15,FPS*DUR-1):
             frame.save(f"qc-{name}-{i//FPS}.jpg",quality=90)
         p.stdin.write(frame.tobytes())
-    p.stdin.close(); p.wait()
-    print(out,"fire locked at",fire)
+    p.stdin.close(); rc=p.wait()
+    assert rc==0 and os.path.getsize(out)>100000, f"render gagal {out} rc={rc}"
+    print(out,os.path.getsize(out),"fire locked at",fire)
