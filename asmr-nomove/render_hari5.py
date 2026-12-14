@@ -1,6 +1,8 @@
 # ShadowLull live7 HARI5 Kabin hujan deras di kaca - resep v6 NO MOVE, koordinat terukur base ini.
 # Api: plate beku (persentil gelap) + hanya lidah api hidup, posisi terkunci.
-# Hujan deras hanya di kaca (mask keras), jendela diam.
+# Hujan deras hanya di kaca (mask keras), jendela diam. PERBAIKAN TIM4 2026-12-15:
+# hujan manik+runner alami anti-barcode, REFRAME zoom 1,12x + grade dingin + embun kaca
+# (pembeda nyata dari hari4/7 satu base), fase/framing api beda.
 # Perut anjing+kucing: warp mask torso saja. Subscribe merah+lonceng pojok kanan.
 # 1280x720 25fps 60dtk, keyframe tepat 2dtk (GOP50), video 3000k, AAC 48k.
 # Suara racikan BEDA dari hari1 v6 dan hari sebelah: offset/gate/level/EQ di bawah.
@@ -25,12 +27,22 @@ for need in ["base-hari5.jpg", "api-asli.mp4", "suara-api-utama.mp3",
 
 FPS, DUR, W, H = 25, 60, 1280, 720
 base = Image.open("base-hari5.jpg").convert("RGB").resize((W, H), Image.LANCZOS)
+# REFRAME anti-berulang: crop-zoom 1,12x (hewan+api tetap kelihatan, komposisi beda
+# nyata dari hari4/7) + grade malam hujan dingin + vignette statis.
+_CROP = (0, 30, 1143, 673); _S = W / (_CROP[2] - _CROP[0])
+def _T(x, y): return (round((x - _CROP[0]) * _S), round((y - _CROP[1]) * _S))
+base = base.crop(_CROP).resize((W, H), Image.LANCZOS)
 base_np = np.asarray(base, dtype=np.float32)
+_lum = base_np.mean(axis=2, keepdims=True)
+base_np = np.clip((_lum + (base_np - _lum) * 0.90) * np.array([0.90, 0.98, 1.12], dtype=np.float32), 0, 255)
+_gy, _gx = np.mgrid[0:H, 0:W].astype(np.float32)
+_vig = 1 - 0.20 * np.clip(((_gx - 640) / 760) ** 2 + ((_gy - 360) / 470) ** 2, 0, 1)
+base_np = np.clip(base_np * _vig[:, :, None], 0, 255)
 
 # ---- API NO MOVE: mulut perapian terukur x860-1134 y270-508 ----
-FX, FY, FW, FH = 860, 270, 274, 238
+FX, FY = _T(860, 270); FW, FH = round(274 * _S), round(238 * _S)
 subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", "api-asli.mp4",
-  "-vf", f"setpts=1.062*PTS,crop=540:470:330:205,scale={FW}:{FH},fps={FPS}",
+  "-vf", f"setpts=1.062*PTS,crop=500:430:365:222,scale={FW}:{FH},fps={FPS}",
   "-frames:v", "300", "-c:v", "rawvideo", "-pix_fmt", "rgb24", "-f", "rawvideo", "api.raw"], check=True)
 raw = np.fromfile("api.raw", dtype=np.uint8)
 n = len(raw) // (FW * FH * 3); raw = raw[:n * FW * FH * 3].reshape(n, FH, FW, 3)
@@ -43,19 +55,21 @@ def grade(a):
     return a * np.array([0.62, 0.50, 0.42], dtype=np.float32)
 
 plate = grade(np.percentile(raw[::3], 15, axis=0))  # kayu/bara/interior BEKU
-raw = raw * np.array([0.98, 0.88, 0.76], dtype=np.float32)
+raw = raw * np.array([0.92, 0.82, 0.70], dtype=np.float32)  # anti clipping putih
 yy, xx = np.mgrid[0:FH, 0:FW].astype(np.float32)
 shadow = (0.45 + 0.55 * np.exp(-(((xx - FW * 0.52) / (FW * 0.42)) ** 2
                                  + ((yy - FH * 0.62) / (FH * 0.55)) ** 2)))[:, :, None]
 plate = plate * shadow
+_edge = 0.25 + 0.75 * np.exp(-(((xx - FW * 0.42) / (FW * 0.48)) ** 2 + ((yy - FH * 0.58) / (FH * 0.62)) ** 2))
+plate = plate * _edge[:, :, None]
 mask_img = Image.new("L", (FW, FH), 0)
 ImageDraw.Draw(mask_img).polygon([(16,10),(44,4),(214,4),(258,10),(266,60),(262,120),(268,180),(264,230),(12,230),(8,170),(14,110),(10,50)], fill=255)
 mask = np.asarray(mask_img.filter(ImageFilter.GaussianBlur(2)), dtype=np.float32) / 255.0
 mask = mask[:, :, None]
 
-LOOP, XF = 250, 50  # loop api 10 dtk crossfade 2 dtk, membagi 60 = seam mulus
+LOOP, XF, FIRE_OFF = 250, 50, 71  # fase api beda hari4/7  # loop api 10 dtk crossfade 2 dtk, membagi 60 = seam mulus
 def fire_frame(i):
-    j = i % LOOP
+    j = (i + FIRE_OFF) % LOOP
     if j < LOOP - XF:
         src = raw[j + XF]
     else:
@@ -67,41 +81,60 @@ def fire_frame(i):
     return plate * (1 - alpha) + src * alpha
 
 # ---- KACA terukur (inset dari bingkai/mullion), mask KERAS nol bocor ----
-panes = [[(289,8),(346,10),(346,494),(289,496)],[(362,12),(451,16),(451,492),(362,494)],[(491,26),(577,30),(577,489),(491,491)]]
+panes = [[_T(x, y) for x, y in p] for p in [[(289,8),(346,10),(346,494),(289,496)],[(362,12),(451,16),(451,492),(362,494)],[(491,26),(577,30),(577,489),(491,491)]]]
 glass_mask = Image.new("L", (W, H), 0)
 gd = ImageDraw.Draw(glass_mask)
 for poly in panes:
     gd.polygon(poly, fill=255)
 glass_np = np.asarray(glass_mask) > 0
+# Embun statis di kaki kaca (pembeda hari hujan) - plate diam, hanya di dalam kaca.
+_fog = glass_np[:, :, None] * np.clip((_gy - 360) / 190, 0, 1)[:, :, None] * 0.15
+base_np = np.clip(base_np * (1 - _fog) + np.array([150, 175, 200], dtype=np.float32) * _fog, 0, 255)
 
 
-# Hujan DERAS hanya di kaca: garis jatuh cepat miring tipis, rapat.
-# Kecepatan terkuantisasi per pane agar t=60 persis t=0 (seam loop mulus).
-rng = random.Random(20261216)
-drops = []
-for _ in range(680):
+
+# Hujan di kaca ALAMI (anti-barcode): manik persisten + runner lambat berekor pudar.
+# Semua periode membagi 60 dtk -> seam loop mulus. Mask keras: nol piksel di bingkai.
+rng = random.Random(20261217)
+beads, runners = [], []
+for _ in range(240):
+    poly = rng.choice(panes)
+    xs = [p[0] for p in poly]; ys = [p[1] for p in poly]
+    beads.append((rng.uniform(min(xs), max(xs)), rng.uniform(min(ys), max(ys)),
+                  rng.choice([0.8, 1.0, 1.2, 1.5, 1.9, 2.4]), rng.randint(11, 42),
+                  rng.uniform(0, 6.283), 60.0 / rng.randint(8, 20)))
+for _ in range(52):
     poly = rng.choice(panes)
     xs = [p[0] for p in poly]; ys = [p[1] for p in poly]
     top, bot = min(ys), max(ys)
-    ln = rng.uniform(22, 54)
-    span = (bot - top) + ln + 20
-    nfall = rng.randint(70, 115)                 # -> +-620-1010 px/dtk
-    drops.append(dict(x=rng.uniform(min(xs), max(xs)), y0=rng.uniform(top, bot),
-                      top=top, span=span, vy=nfall * span / 60.0, ln=ln,
-                      al=rng.randint(40, 102), wd=rng.choice([1, 1, 1, 2])))
+    span = (bot - top) + 30
+    runners.append(dict(x=rng.uniform(min(xs), max(xs)), y0=rng.uniform(top, bot),
+                        top=top, span=span, vy=rng.randint(2, 7) * span / 60.0,
+                        trail=rng.uniform(14, 38), al=rng.randint(30, 78),
+                        wd=rng.choice([1, 1, 2]), ph=rng.uniform(0, 6.283),
+                        wob=rng.uniform(0.5, 2.0), r=rng.uniform(1.5, 2.6)))
 
 def draw_particles(frame_np, t):
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    for f in drops:
-        y = f["top"] - f["ln"] - 10 + ((f["y0"] - f["top"] + f["ln"] + 10
-                                        + f["vy"] * t) % f["span"])
-        d.line([f["x"], y, f["x"] - f["ln"] * 0.09, y + f["ln"]],
-               fill=(188, 214, 240, f["al"]), width=f["wd"])
+    for x, y, r, al, ph, per in beads:
+        a = int(al * (0.85 + 0.15 * math.sin(2 * math.pi * t / per + ph)))
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(190, 214, 238, a))
+        d.ellipse([x - r * 0.35, y - r * 0.45, x + r * 0.1, y - r * 0.05],
+                  fill=(235, 245, 255, min(255, a + 26)))
+    for f in runners:
+        y = f["top"] - 15 + ((f["y0"] - f["top"] + 15 + f["vy"] * t) % f["span"])
+        x = f["x"] + f["wob"] * math.sin(2 * math.pi * t / 5.0 + f["ph"])
+        for k in range(5):
+            y1 = y - f["trail"] * k / 5; y0 = y - f["trail"] * (k + 1) / 5
+            d.line([x, y0, x, y1], fill=(188, 214, 240, int(f["al"] * (1 - k / 5) * 0.55)),
+                   width=f["wd"])
+        r = f["r"]
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(205, 226, 248, f["al"]))
+    layer = layer.filter(ImageFilter.GaussianBlur(0.6))
     la = np.asarray(layer, dtype=np.float32)
     alpha = (la[:, :, 3:4] / 255.0) * glass_np[:, :, None]
     return frame_np * (1 - alpha) + la[:, :, :3] * alpha
-
 
 # ---- NAPAS PERUT mask torso saja, periode membagi 60 dtk (seam mulus) ----
 def belly(frame_np, cx, cy, rx, ry, amp_px, phase):
@@ -148,9 +181,9 @@ def compose(i):
     region = frame[FY:FY + FH, FX:FX + FW]
     frame[FY:FY + FH, FX:FX + FW] = region * (1 - mask) + comp * mask
     frame = draw_particles(frame, t)
-    frame = belly(frame, 538, 563, 76, 33, 4.2,
+    frame = belly(frame, *_T(538, 563), round(76*_S), round(33*_S), 4.6,
                   0.5 + 0.5 * math.sin(2 * math.pi * t / DOG_P + 1.9))
-    frame = belly(frame, 793, 591, 60, 29, 2.8,
+    frame = belly(frame, *_T(793, 591), round(60*_S), round(29*_S), 3.1,
                   0.5 + 0.5 * math.sin(2 * math.pi * t / CAT_P + 0.7))
     frame = np.clip(frame, 0, 255).astype(np.uint8)
     return draw_subscribe(Image.fromarray(frame), t)
@@ -166,22 +199,22 @@ I_PEAK, I_TROUGH = int(np.argmax(ph)), int(np.argmin(ph))
 
 def qc_print(q):
     a, b = q[0], q[FPS * 30]
-    print("QC mullion-jendela diff (harus 0)", diff(a, b, (100, 400, 458, 484)))
-    print("QC dinding-kayu diff (harus 0)", diff(a, b, (50, 400, 40, 230)))
-    print("QC kaca partikel diff vs30dtk (harus >0)", diff(a, b, (60, 460, 300, 450)))
-    print("QC kaca antar-frame (harus >0 kecil)", diff(q[0], q[1], (60, 460, 300, 450)))
-    print("QC batu-perapian diff (harus 0)", diff(a, b, (520, 620, 1150, 1270)))
+    print("QC mullion-jendela diff (harus 0)", diff(a, b, (80, 420, 512, 542)))
+    print("QC dinding-kayu diff (harus 0)", diff(a, b, (30, 420, 40, 250)))
+    print("QC kaca partikel diff vs30dtk (harus >0)", diff(a, b, (40, 500, 335, 505)))
+    print("QC kaca antar-frame (harus >0 kecil)", diff(q[0], q[1], (40, 500, 335, 505)))
+    print("QC batu-perapian diff (harus 0)", diff(a, b, (560, 660, 1160, 1270)))
     print("QC api batas-loop antar-frame", diff(q[FPS * 10 - 1], q[FPS * 10],
                                                 (FY + 10, FY + FH - 10, FX + 10, FX + FW - 10)))
     print("QC api seam60-0 (harus ~antar-frame)", diff(q[FPS * DUR - 1], q[0],
                                                       (FY + 10, FY + FH - 10, FX + 10, FX + FW - 10)))
-    print("QC karpet diff (harus 0)", diff(a, b, (665, 712, 300, 600)))
+    print("QC karpet diff (harus 0)", diff(a, b, (680, 715, 330, 650)))
     print("QC perut-anjing puncak-lembah diff (harus >0)",
-          diff(q[I_PEAK], q[I_TROUGH], (563 - 33, 563 + 33,
-                                        538 - 76, 538 + 76)))
+          diff(q[I_PEAK], q[I_TROUGH], (597 - 37, 597 + 37,
+                                        602 - 85, 602 + 85)))
     print("QC perut-kucing vs30dtk diff (harus >0)",
-          diff(a, b, (591 - 29, 591 + 29,
-                      793 - 60, 793 + 60)))
+          diff(a, b, (628 - 32, 628 + 32,
+                      888 - 67, 888 + 67)))
 
 if os.environ.get("STILL"):
     idx = sorted({0, 1, I_PEAK, I_TROUGH, FPS * 10 - 1, FPS * 10, 750, 1499})
@@ -225,7 +258,7 @@ subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"] + AUDIO_IN
                ["-filter_complex",
                 CHAIN + f",{ln},alimiter=limit=0.5:level=false:attack=5:release=150,"
                         "aresample=48000,atrim=0:60,afade=t=in:d=0.3,afade=t=out:st=59.7:d=0.3[a]",
-                "-map", "[a]", "-c:a", "aac", "-b:a", "192k", "suara-hari5.m4a"], check=True)
+                "-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "suara-hari5.m4a"], check=True)
 
 out = "asmr-live-hari5-kabin-hujan-deras-kaca-NOMOVE-60dtk.mp4"
 p = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo",
