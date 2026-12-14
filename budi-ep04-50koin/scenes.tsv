@@ -1,0 +1,9 @@
+start	end	visual_dicari	gerak	visual_storyboard
+0.000	3.311	s1-hook-koin-hilang.png / beat01-*.png	zoomin	Budi pegang karung 50 koin, lubang nol mengisap koin+syal, hook KOIN BUDI HILANG?
+3.311	5.446	s2-soal-koin-beterbangan.png / beat02-*.png	pulse	Soal raksasa berdenyut, koin beterbangan melewati kamera
+5.446	7.664	s3-tim0-habis.png / beat03-*.png	panleft	Angka 0 membesar, karung kempis, Budi terseret (Tim 0)
+7.664	10.142	s4-tim50-masih-ada.png / beat04-*.png	zoomout	Karung menyala emas, Budi menariknya kembali (Tim 50)
+10.142	14.960	s5-minta-tolong.png / beat05-*.png (preview: pakai ulang beat01)	push	Budi menatap kamera, satu tangan minta tolong
+14.960	17.364	s6-countdown.png / beat06-*.png (preview: pakai ulang beat03)	shake	Countdown raksasa, lubang nol berdenyut makin besar
+17.364	18.853	s7-tulis-timmu.png / beat07-*.png (preview: pakai ulang beat04)	pandown	Budi menunjuk kolom komentar, koin terakhir di mulut lubang
+18.853	21.000	s8-jangan-kabur-loop.png / beat08-*.png (preview: pakai ulang beat01 = loop frame pertama)	zoominstrong	Layar hampir tertelan, potong bersih ke frame pertama (loop)

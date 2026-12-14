@@ -1,0 +1,17 @@
+# Waktu TAMPIL teks layar (detik), lead baca 0,30 dtk sebelum frasa VO.
+# VO asli Anwar audio/vo-user.wav durasi 20,971 dtk, diukur silencedetect
+# (-35dB, jeda >=0,12 dtk) 2026-12-14. Awal frasa VO terukur:
+# cue1 Tolong! 0,290 | cue2 Lima puluh tambah... 3,611 | cue3 Tim Nol 5,746
+# cue4 Tim Lima Puluh 7,964 | cue5 Kamu selamatkan Budi 10,442
+# cue6 Tiga 15,260 (dua 16,142, satu 16,814) | cue7 Tulis timmu 17,664
+# cue8 Yang salah 19,153 | VO berakhir 20,826. Total video 21,000 dtk.
+# cue1 tampil 0,000 (frame pertama langsung hook, lead 0,290).
+# kolom: tampil_mulai <TAB> tampil_selesai <TAB> file cue (teks persis VO)
+0.000	3.311	cue1.txt
+3.311	5.446	cue2.txt
+5.446	7.664	cue3.txt
+7.664	10.142	cue4.txt
+10.142	14.960	cue5.txt
+14.960	17.364	cue6.txt
+17.364	18.853	cue7.txt
+18.853	21.000	cue8.txt
