@@ -26,7 +26,7 @@ for name,(base,fire,bellies) in SCENES.items():
     # crop mempertahankan rasio (cover), tanpa scale paksa
     subprocess.run(["ffmpeg","-hide_banner","-loglevel","error","-y","-t","10","-i","api.mp4",
       "-vf",f"scale={fw}:{fh}:force_original_aspect_ratio=increase,crop={fw}:{fh},fps={FPS}",
-      "-c:v","rawvideo","-pix_fmt","rgb24",f"api-{name}.raw"],check=True)
+      "-c:v","rawvideo","-pix_fmt","rgb24","-f","rawvideo",f"api-{name}.raw"],check=True)
     raw=open(f"api-{name}.raw","rb").read(); fsize=fw*fh*3
     out=f"asmr-{name}-anjing-kucing-PREVIEW-30dtk.mp4"
     p=subprocess.Popen(["ffmpeg","-hide_banner","-loglevel","error","-y","-f","rawvideo","-pix_fmt","rgb24","-s","1280x720","-r",str(FPS),"-i","-",
