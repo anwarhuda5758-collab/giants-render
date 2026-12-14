@@ -61,3 +61,13 @@ Artifact `render-output` berisi MP4 + frame QC + QC audio.
 Sesudah artifact turun: QC frame awal/tengah/akhir + dengar seam
 10x earphone/speaker → persetujuan Jo → baru langkah live besok
 di luar paket ini.
+
+## Update suara final disetujui Jo (2026-12-15 03.08 WITA)
+Jo menyetujui suara mirip contoh fireplace V2 ("mantap, bagus") dan
+memerintahkan gabung ke footage sekarang. Render final memakai
+PERSIS file itu: `asmr-nomove/suara-hari2-mirip-contoh-v2.m4a.b64`
+(mastering pro dulu terpisah, hanya api, kretek lembut tiap 10 dtk,
+seamless, tanpa hujan/noise/gema gua), di-decode ke PCM lalu encode
+AAC sekali di mux. Racikan seamless lama tidak dipakai lagi.
+Preview gabungan lokal: preview-FINAL-HARI2-FOOTAGE-SUARA-MIRIP-CONTOH-60dtk.mp4
+di folder footage-besok-hari2 (footage asap kopi + suara V2, copy-stream).

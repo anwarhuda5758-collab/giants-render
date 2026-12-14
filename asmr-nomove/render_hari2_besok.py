@@ -20,10 +20,10 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 D = os.path.dirname(os.path.abspath(__file__)); os.chdir(D)
-for f in ["base-hari2.jpg.b64","api-asli.mp4.b64","suara-api-jernih-ryankingart-717579.mp3.b64","suara-hujan-jauh-ckjzam-457153.mp3.b64"]:
+for f in ["base-hari2.jpg.b64","api-asli.mp4.b64","suara-hari2-mirip-contoh-v2.m4a.b64"]:
     if os.path.exists(f):
         open(f[:-4], "wb").write(base64.b64decode(open(f).read()))
-for need in ["base-hari2.jpg", "api-asli.mp4", "suara-api-jernih-ryankingart-717579.mp3", "suara-hujan-jauh-ckjzam-457153.mp3", "seamless_audio_hari2.py"]:
+for need in ["base-hari2.jpg", "api-asli.mp4", "suara-hari2-mirip-contoh-v2.m4a", "seamless_audio_hari2.py"]:
     if not os.path.exists(need):
         sys.exit(f"STOP: {need} hilang, tidak render buta.")
 
@@ -278,9 +278,19 @@ if os.environ.get("STILL"):
 # Urutan wajib Jo: mastering dulu terpisah di PCM -> baru digabung footage.
 # Crossfade 2 dtk equal-power, tanpa fade ujung, AAC encode SEKALI di mux.
 import seamless_audio_hari2
-pcm, qc_audio = seamless_audio_hari2.build(
-    "suara-api-jernih-ryankingart-717579.mp3",
-    "suara-hujan-jauh-ckjzam-457153.mp3")
+# Suara FINAL disetujui Jo 2026-12-15 03.08 WITA ("mantap, bagus"):
+# mirip contoh fireplace V2, mastering pro DULU terpisah, hanya api,
+# kretek lembut tiap 10 dtk, seamless. Dipakai PERSIS file yang Jo
+# dengar (decode ke PCM, encode AAC sekali di mux bawah).
+_raw = subprocess.run(["ffmpeg", "-v", "error", "-i",
+    "suara-hari2-mirip-contoh-v2.m4a", "-ac", "2", "-ar", "48000",
+    "-f", "f32le", "-"], capture_output=True, check=True).stdout
+pcm = np.frombuffer(_raw, dtype=np.float32).reshape(-1, 2).copy()
+if len(pcm) < 2880000:
+    pcm = np.vstack([pcm, pcm[:2880000 - len(pcm)]])
+pcm = pcm[:2880000]
+qc_audio = {"sumber": "suara-hari2-mirip-contoh-v2.m4a disetujui Jo",
+            "seam": seamless_audio_hari2.seam_qc(pcm.astype(np.float64))}
 assert pcm.shape == (2880000, 2), pcm.shape
 with open("suara-seamless-hari2.pcm", "wb") as fh:
     fh.write(pcm.tobytes())  # PCM mentah, BUKAN encode
