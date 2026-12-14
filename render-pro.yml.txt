@@ -1,0 +1,70 @@
+# GitHub Actions PRO — tempel sebagai .github/workflows/render-pro.yml
+# di repo anwarhuda5758-collab/giants-render (sekali oleh owner via web UI;
+# Muse GitHub App tanpa izin Workflows, jadi file ini tidak bisa dipush konektor).
+# Prasyarat di repo: tools/qc_pro.py, tools/mastering_jernih.py,
+# tools/requirements.txt, render-pro.sh + script render per file.
+# Keamanan: hanya action resmi GitHub (checkout/cache/setup-python/
+# upload-artifact), permissions read-only, tanpa secret, tanpa install
+# dari sumber tak dikenal. Paket pip hanya pillow+numpy (requirements.txt).
+name: Render Pro Paralel
+on:
+  workflow_dispatch:
+    inputs:
+      daftar:
+        description: "JSON matrix, 1 file 1 job"
+        required: true
+        default: '[{"file":"hari2-dapur","script":"render-live7-hari2.sh"},{"file":"hari3-rumahbatu","script":"render-live7-hari3.sh"},{"file":"hari4-salju","script":"render-live7-hari4.sh"},{"file":"hari5-hujan","script":"render-live7-hari5.sh"},{"file":"hari6-api-dekat","script":"render-live7-hari6.sh"},{"file":"hari7-natal","script":"render-live7-hari7.sh"}]'
+permissions:
+  contents: read
+concurrency:
+  group: render-pro-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  render:
+    name: Render ${{ matrix.file }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJSON(inputs.daftar) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      - name: Cache paket apt ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: ~/apt-cache
+          key: apt-ffmpeg-${{ runner.os }}-v1
+      - name: Install ffmpeg + dependensi Python
+        run: |
+          mkdir -p ~/apt-cache
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq -o Dir::Cache::Archives=$HOME/apt-cache ffmpeg fonts-dejavu-core
+          pip install -q -r tools/requirements.txt
+          ffmpeg -version | head -1
+      - name: Render 1 file + QC Pro (mastering dulu di script render)
+        run: bash render-pro.sh "${{ matrix.script }}" "${{ matrix.file }}"
+      - name: Ringkasan QC
+        if: always()
+        run: |
+          echo "## QC ${{ matrix.file }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat "output/qc-${{ matrix.file }}.json" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "QC tidak ada" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Artifact per file (MP4 + QC)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-pro-${{ matrix.file }}
+          path: |
+            output/*.mp4
+            output/qc-${{ matrix.file }}.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
