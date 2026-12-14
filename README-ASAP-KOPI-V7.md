@@ -10,7 +10,7 @@ Perintah Jo: ada gambar gelas kopi di live, kasih asap karena panas.
   kecil kiri bawah. Gelas final terukur bbox x253-319 y491-540
   (1280x720 sesudah zoom). Asap naik y~492 ke ~375, 9 kepul
   bergantian, umur 4 detik (15 siklus utuh per 60 detik = loop
-  mulus tanpa jump), alpha maks ~58, blur 7px, goyang sinus makin
+  mulus tanpa jump), alpha maks ~118, blur 7px, goyang sinus makin
   lebar saat naik. Halus, tidak menutup buku/kursi/api/hewan.
 - Encode sekali 1280x720 25fps GOP50 keyframe tepat 2 detik,
   3000k/max3000k/buf6000k + AAC 256k stereo 48kHz.

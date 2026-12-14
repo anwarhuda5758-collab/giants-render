@@ -181,10 +181,10 @@ def draw_steam(img, t):
         y = cup_top - 6 - age * 112
         sway = math.sin(age * 5.2 + k * 2.1 + t * 0.0) * (3 + age * 13)
         x = cup_x + (k % 3 - 1) * 7 + sway
-        rx = 5 + age * 17
+        rx = 6 + age * 20
         ry = 9 + age * 22
         fade = math.sin(math.pi * min(age * 1.15, 1.0))  # lahir & hilang lembut
-        alpha = int(58 * fade * (1 - age * 0.35))
+        alpha = int(118 * fade * (1 - age * 0.30))
         if alpha <= 2:
             continue
         d.ellipse([x - rx, y - ry, x + rx, y + ry],
