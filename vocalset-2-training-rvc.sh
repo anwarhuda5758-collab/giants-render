@@ -88,9 +88,14 @@ if [ ! -d rvc/.git ]; then
 fi
 cd rvc
 [ "$(git rev-parse HEAD)" = "$RVC_COMMIT" ] || { echo "Commit RVC tidak cocok, berhenti."; exit 1; }
-# Skrip training upstream mengimpor package infer.* dari root repo RVC;
-# Python hanya memasukkan folder skrip (train/) ke sys.path, jadi root repo
-# wajib ada di PYTHONPATH untuk semua pemanggilan python berikutnya.
+# Skrip training upstream mengimpor package train.* / infer.* dari root repo
+# RVC, jadi root repo wajib ada di PYTHONPATH. TAPI itu saja tidak cukup:
+# "python train/train.py" memasukkan folder train/ ke sys.path[0], sehingga
+# "from train import utils" menemukan file train/train.py itu sendiri sebagai
+# modul top-level "train" -> ImportError circular import utils (run #42,
+# gagal di preprocessing). Semua entry point upstream WAJIB dijalankan
+# sebagai modul dari root repo: "python -m train.train", "-m train.preprocess",
+# "-m train.dataset.extract_f0", dst. Jangan kembali ke "python train/...py".
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 
 # Requirements CPU, tapi index diganti ke sumber resmi (bukan mirror upstream).
@@ -100,6 +105,30 @@ python -m pip install -q -r /tmp/req-cpu.txt \
   --extra-index-url https://download.pytorch.org/whl/cpu
 python -m pip install -q "huggingface_hub>=0.24"
 python -c "import torch; print('torch', torch.__version__, 'cuda?', torch.cuda.is_available())"
+
+# Cek import MURAH sebelum unduhan pretrained/dataset yang lama: pastikan
+# package train/infer/configs/tools/i18n ter-resolve dari root repo (bukan
+# file train/train.py) dan semua modul yang dipakai entry point training
+# bisa diimpor. Entry point-nya sendiri (train.train, train.preprocess, ...)
+# tidak diimpor di sini karena mereka mem-parse sys.argv saat import.
+# Kalau ini gagal, job berhenti dalam hitungan menit, bukan setelah ~30 mnt.
+python - <<'PYEOF'
+import os, sys
+import train
+assert hasattr(train, "__path__"), (
+    "modul 'train' ter-resolve ke file, bukan package: %r" % (getattr(train, "__file__", None),))
+root = os.path.realpath(os.getcwd())
+for name in ("train.utils", "train.data_utils", "train.losses",
+             "train.mel_processing", "train.process_ckpt",
+             "train.dataset.slicer2", "infer.audio", "infer.hubert",
+             "infer.module.commons", "configs.config", "i18n.i18n",
+             "tools.progress", "tools.multispeaker"):
+    mod = __import__(name, fromlist=["__name__"])
+    path = os.path.realpath(mod.__file__)
+    assert path.startswith(root + os.sep), "%s dari luar root repo: %s" % (name, path)
+    print("import OK:", name)
+print("== Cek import training OK ==")
+PYEOF
 
 # ---- 3. Bobot pretrained (hanya yang perlu: HuBERT, RMVPE, f0 40k v2, mute) --
 mkdir -p assets/weights assets/indices logs
@@ -171,10 +200,10 @@ ls dataset | wc -l
 cd "$WORK/rvc"
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 mkdir -p "logs/$EXP_NAME"
-python train/preprocess.py "$WORK/dataset" 40000 "$NPROC" \
+python -m train.preprocess "$WORK/dataset" 40000 "$NPROC" \
   "$PWD/logs/$EXP_NAME" False 3.0
-python train/dataset/extract_f0.py cpu "$PWD/logs/$EXP_NAME" "$NPROC" "$F0_METHOD"
-python train/dataset/extract_hubert_feature.py cpu 1 0 \
+python -m train.dataset.extract_f0 cpu "$PWD/logs/$EXP_NAME" "$NPROC" "$F0_METHOD"
+python -m train.dataset.extract_hubert_feature cpu 1 0 \
   "$PWD/logs/$EXP_NAME" v2 False
 echo "== Ekstraksi fitur selesai =="
 
@@ -209,7 +238,7 @@ PYEOF
 # G/D terbaru saja (untuk resume job berikutnya). -c 0: tanpa cache GPU.
 set +e
 timeout --signal=INT --kill-after=120 "$TRAIN_TIMEOUT" \
-  python train/train.py -e "$EXP_NAME" -sr 40k -f0 1 -bs "$BATCH" \
+  python -m train.train -e "$EXP_NAME" -sr 40k -f0 1 -bs "$BATCH" \
     -te "$EPOCHS" -se "$SAVE_EVERY" \
     -pg assets/pretrained_v2/f0G40k.pth -pd assets/pretrained_v2/f0D40k.pth \
     -l 1 -c 0 -sw 1 -v v2
@@ -219,7 +248,7 @@ echo "== Training berhenti rc=$TRAIN_RC (124/130 = kena batas waktu, hasil parsi
 ls -lh assets/weights/ "logs/$EXP_NAME"/*.pth 2>/dev/null || true
 
 # ---- 8. Index FAISS + kemas output -------------------------------------------
-python train/train_index.py "$EXP_NAME" v2 "$PWD/assets/indices" "$NPROC" single || \
+python -m train.train_index "$EXP_NAME" v2 "$PWD/assets/indices" "$NPROC" single || \
   echo "PERINGATAN: train_index gagal, model .pth tetap dikemas tanpa index."
 
 mkdir -p "$OUT"
