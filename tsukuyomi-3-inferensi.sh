@@ -273,91 +273,30 @@ else
 fi
 log "Potongan vokal: $(ls "$CHUNK_DIR"/in-*.wav | wc -l)"
 
-# Inferensi lewat API resmi repo (infer.modules.vc.modules.VC), bukan WebUI.
-# Env *_root/hubert_path meniru yang diset infer-web.py upstream.
-RVC_DIR="$RVC_DIR" CHUNK_DIR="$CHUNK_DIR" INDEX_FILE="$INDEX_FILE" \
-F0_UP_KEY="$F0_UP_KEY" INDEX_RATE="$INDEX_RATE" PROTECT="$PROTECT" \
-F0_METHOD="$F0_METHOD" FILTER_RADIUS="$FILTER_RADIUS" RMS_MIX_RATE="$RMS_MIX_RATE" \
-"$PY" - <<'PY'
-import glob, inspect, os, sys, wave
-
-rvc_dir = os.environ["RVC_DIR"]
-os.chdir(rvc_dir)
-sys.path.insert(0, rvc_dir)
-sys.argv = [sys.argv[0]]  # Config() upstream mem-parse argv; jaga tetap bersih
-os.environ["weight_root"] = os.path.join(rvc_dir, "assets/weights")
-os.environ["weight_uvr5_root"] = os.path.join(rvc_dir, "assets/uvr5_weights")
-os.environ["index_root"] = os.path.join(rvc_dir, "logs")
-os.environ["outside_index_root"] = os.path.join(rvc_dir, "assets/indices")
-os.environ["rmvpe_root"] = os.path.join(rvc_dir, "assets/rmvpe")
-os.environ["hubert_path"] = os.path.join(rvc_dir, "assets/hubert_base")
-
-import numpy as np
-from configs.config import Config
-from infer.modules.vc.modules import VC
-
-config = Config()
-config.device = "cpu"
-config.is_half = False  # CPU wajib fp32
-vc = VC(config)
-vc.get_vc("tsukuyomi-chan.pth")  # dari assets/weights/
-
-index_file = os.environ.get("INDEX_FILE") or ""
-params = {
-    "sid": 0,
-    "f0_up_key": int(os.environ["F0_UP_KEY"]),
-    "f0_file": None,
-    "f0_method": os.environ["F0_METHOD"],
-    "file_index": index_file,
-    "file_index2": "",
-    "index_rate": float(os.environ["INDEX_RATE"]),
-    "filter_radius": int(os.environ["FILTER_RADIUS"]),
-    "resample_sr": 0,
-    "rms_mix_rate": float(os.environ["RMS_MIX_RATE"]),
-    "protect": float(os.environ["PROTECT"]),
-}
-accepted = set(inspect.signature(vc.vc_single).parameters)
-
-def write_wav(path, sr, audio):
-    audio = np.asarray(audio)
-    if audio.ndim > 1:
-        audio = audio[:, 0]
-    if np.issubdtype(audio.dtype, np.floating):
-        peak = float(np.max(np.abs(audio))) if audio.size else 0.0
-        scale = 32767.0 if peak <= 1.5 else 1.0
-        audio = np.clip(audio * scale, -32768, 32767).astype(np.int16)
-    elif audio.dtype != np.int16:
-        audio = np.clip(audio, -32768, 32767).astype(np.int16)
-    if audio.size == 0 or int(np.max(np.abs(audio.astype(np.int32)))) == 0:
-        sys.exit(f"hasil RVC bisu/kosong: {path}")
-    with wave.open(path, "wb") as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(int(sr))
-        w.writeframes(audio.tobytes())
-
-chunks = sorted(glob.glob(os.path.join(os.environ["CHUNK_DIR"], "in-*.wav")))
-if not chunks:
-    sys.exit("tidak ada potongan vokal untuk di-convert")
-for i, src in enumerate(chunks, 1):
-    dst = src.replace("in-", "out-", 1)
-    print(f"[tsukuyomi-3] RVC {i}/{len(chunks)}: {os.path.basename(src)} -> {os.path.basename(dst)}", flush=True)
-    kwargs = {k: v for k, v in params.items() if k in accepted}
-    kwargs["input_audio_path"] = src
-    if "input_audio_path" not in accepted:  # varian nama param antar versi
-        kwargs = {k: v for k, v in kwargs.items() if k != "input_audio_path"}
-        result = vc.vc_single(0, src, *[params[k] for k in
-            ("f0_up_key", "f0_file", "f0_method", "file_index", "file_index2",
-             "index_rate", "filter_radius", "resample_sr", "rms_mix_rate", "protect")])
-    else:
-        result = vc.vc_single(**kwargs)
-    # Bentuk hasil upstream: (info, (tgt_sr, audio)); terima juga (tgt_sr, audio).
-    info, payload = (result if isinstance(result, tuple) and len(result) == 2
-                     else ("", result))
-    if not (isinstance(payload, tuple) and len(payload) == 2 and payload[1] is not None):
-        sys.exit(f"inferensi RVC gagal utk {src}: {info!r}")
-    tgt_sr, audio = payload
-    write_wav(dst, tgt_sr, audio)
-print("[tsukuyomi-3] Inferensi RVC selesai.")
-PY
+# Inferensi lewat CLI resmi repo pada commit terpin ini:
+# struktur upstream sekarang infer/vc/modules.py + infer/cli.py
+# (bukan lagi infer/modules/vc/modules.py -> ModuleNotFoundError infer.modules).
+# CLI resmi: python -m infer.cli, dijalankan dari root repo RVC dengan
+# PYTHONPATH=root repo agar paket infer/configs ketemu.
+export PYTHONPATH="$RVC_DIR${PYTHONPATH:+:$PYTHONPATH}"
+export weight_root="$RVC_DIR/assets/weights"
+export index_root="$RVC_DIR/logs"
+export outside_index_root="$RVC_DIR/assets/indices"
+export rmvpe_root="$RVC_DIR/assets/rmvpe"
+export hubert_path="$RVC_DIR/assets/hubert_base"
+CLI_ARGS=(--model tsukuyomi-chan.pth --pitch "$F0_UP_KEY"
+  --f0-method "$F0_METHOD" --index-rate "$INDEX_RATE"
+  --protect "$PROTECT" --rms-mix-rate "$RMS_MIX_RATE" --overwrite)
+[ -n "$INDEX_FILE" ] && CLI_ARGS+=(--index "$INDEX_FILE")
+i=0; total=$(ls "$CHUNK_DIR"/in-*.wav | wc -l)
+for src in "$CHUNK_DIR"/in-*.wav; do
+  i=$((i+1)); dst="${src/in-/out-}"
+  log "RVC $i/$total: $(basename "$src") -> $(basename "$dst")"
+  (cd "$RVC_DIR" && "$PY" -m infer.cli "${CLI_ARGS[@]}" --input "$src" --output "$dst") \
+    || die "inferensi RVC gagal utk $src (lihat log CLI di atas)"
+  [ -s "$dst" ] || die "hasil RVC kosong: $dst"
+done
+log "Inferensi RVC selesai."
 
 VOCAL_RVC="$OUTPUT_DIR/vokal-tsukuyomi.wav"
 : > "$WORK_DIR/concat.txt"
