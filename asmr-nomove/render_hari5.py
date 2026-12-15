@@ -229,16 +229,16 @@ if os.environ.get("STILL"):
 # Kretek jarang-jarang super lembut (gate ketat), hujan lembut CC0 dnlburnett sedikit super
 # lembut DI BAWAH kretek, desis dibuang (lowpass + EQ tinggi turun).
 CHAIN = (("[0:a]volume=0.88,lowpass=f=7200,lowshelf=f=220:g=0.8[a0];"
-         "[1:a]volume=0.036,agate=threshold=0.16:ratio=7:attack=10:release=550,"
+         "[1:a]volume=0.018,agate=threshold=0.16:ratio=7:attack=10:release=550,"
          "lowpass=f=5600,equalizer=f=4800:t=q:w=1:g=-4.5[a1];"
          "[2:a]volume=0.34,highpass=f=350,lowpass=f=2600,"
          "equalizer=f=5000:t=q:w=1:g=-10[a2];"
          "[a0][a1][a2]amix=inputs=3:normalize=0,"
          "highpass=f=75,afftdn=nr=10:nf=-46,lowshelf=f=210:g=1.8,"
-         "equalizer=f=3400:t=q:w=1:g=-2.5,equalizer=f=5800:t=q:w=1.2:g=-6,"
-         "highshelf=f=7600:g=-7,lowpass=f=8500,"
-         "acompressor=threshold=-27dB:ratio=2:attack=30:release=800,"
-         "alimiter=limit=0.4:level=false:attack=8:release=180"))
+         "equalizer=f=3400:t=q:w=1:g=-2.5,equalizer=f=5800:t=q:w=1.2:g=-2,"
+         "highshelf=f=7600:g=-3,lowpass=f=10000,"
+         "acompressor=threshold=-24dB:ratio=4:attack=5:release=800,"
+         "alimiter=limit=0.25:level=false:attack=8:release=180"))
 AUDIO_IN = ["-stream_loop", "-1", "-ss", "41", "-t", "62", "-i", "suara-api-utama.mp3",
             "-stream_loop", "-1", "-ss", "22", "-t", "62", "-i", "suara-kretek.mp3",
             "-stream_loop", "-1", "-ss", "29", "-t", "62", "-i", "suara-hujan-lembut.mp3"]
@@ -256,7 +256,7 @@ ln = (f"loudnorm=I=-22:TP=-5:LRA=5:measured_I={meas['input_i']}"
       f":measured_thresh={meas['input_thresh']}:offset={meas['target_offset']}:linear=true")
 subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"] + AUDIO_IN +
                ["-filter_complex",
-                CHAIN + f",{ln},alimiter=limit=0.5:level=false:attack=5:release=150,"
+                CHAIN + f",{ln},alimiter=limit=0.25:level=false:attack=5:release=150,"
                         "aresample=48000,atrim=0:60,afade=t=in:d=0.3,afade=t=out:st=59.7:d=0.3[a]",
                 "-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "suara-hari5.m4a"], check=True)
 
