@@ -3,10 +3,12 @@
 # Gabung 12 MP3 hasil mastering pitch +3 (urutan persis daftar bro):
 # Negoro Angin, Laut Kidul, Terbelah Jadi Dua, Dahlia, Pulung, Pamit Rabi,
 # Tamu Undangan, Denok, Ego Wong Tuo, Tunggal Eka, Rasah Bali, Nemen.
-# Visual: thumbnail Budi versi 4 statis 1280x720. Hasil:
+# Visual: footage dashcam Jalan Raya Puncak kebun teh (10 dtk, 1280x720)
+# di-loop sampai audio habis, diedit lagi + audio visualizer showfreqs
+# (bar kuning-oranye di pita hitam transparan bawah) bergerak ikut lagu. Hasil:
 # output/full-album-12-lagu.mp4 (H.264 + AAC 256k, faststart, chapters).
 # File sumber di-hosting sementara di muse.ai/files, kedaluwarsa
-# 2026-12-17 15:34 UTC (23:34 WITA) — dispatch sebelum itu.
+# 2026-12-17 15:34 UTC (23:34 WITA; footage 15:39 UTC) — dispatch sebelum itu.
 # Tanpa secret/token. Gagal terlihat kalau unduhan/checksum/durasi tidak pas.
 set -euo pipefail
 
@@ -29,7 +31,7 @@ FILES=(
   "11-rasah-bali.mp3|Rasah Bali|https://muse.ai/files/1528776000309971/1506756531413416/q58hui7zz7vmqnb0pcpj2tl7/11-rasah-bali.mp3|5a28e5e246bf9e42f8c79606d40dd314edb138c81c68edd1857abc87085f4541"
   "12-nemen.mp3|Nemen|https://muse.ai/files/1528776000309971/1598001485693006/upbmiu6cig3u2f8o37dlwjqo/12-nemen.mp3|88cfc44b16701582c08600226f56d2e93bc6d627e2d02c3ba58e7efa012622fe"
 )
-THUMB="thumbnail.jpg|Thumbnail Budi|https://muse.ai/files/1528776000309971/2244222043643356/llrtjm4esrbi7pjfg3fzggp8/thumbnail.jpg|4221eb6d4a02ce21586d6fa33402ff9f8104e459e34a80fe72f6519311016bb5"
+FOOTAGE="footage-puncak.mp4|Footage Puncak kebun teh|https://muse.ai/files/1528776000309971/1897509981286527/olma0quhpzcc59344h804m7m/f2dfab0b9da937643d3856679acd6dd0d41315b98c23c5d17c90b4c58dcd53f7.mp4|f2dfab0b9da937643d3856679acd6dd0d41315b98c23c5d17c90b4c58dcd53f7"
 
 mkdir -p "$OUTPUT_DIR" "$WORK_DIR"
 log() { echo "[full-album-12] $*"; }
@@ -41,7 +43,7 @@ for cmd in ffmpeg ffprobe curl sha256sum python3; do
 done
 python3 -c "import sys; print('[full-album-12] python OK')" || exit 1
 FILTERS="$(ffmpeg -hide_banner -filters 2>/dev/null)"
-for f in scale crop format; do
+for f in scale crop format fps drawbox overlay colorkey asplit volume showfreqs; do
   grep -qw "$f" <<<"$FILTERS" || { echo "filter ffmpeg '$f' tidak tersedia" >&2; exit 1; }
 done
 ENCODERS="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
@@ -50,7 +52,7 @@ for e in libx264 aac; do
 done
 [ "${#FILES[@]}" -eq 12 ] || { echo "jumlah lagu bukan 12" >&2; exit 1; }
 ffmpeg -version | head -1
-log "Cek awal OK: 12 lagu + thumbnail Budi versi 4"
+log "Cek awal OK: 12 lagu + footage Puncak + visualizer showfreqs"
 
 # --- 2. Unduh + verifikasi checksum -------------------------------------------
 download_one() {
@@ -68,7 +70,7 @@ download_one() {
   log "OK $name: $(du -h "$dest" | cut -f1), checksum cocok"
 }
 for entry in "${FILES[@]}"; do download_one "$entry"; done
-download_one "$THUMB"
+download_one "$FOOTAGE"
 
 # --- 3. Durasi, daftar concat, chapters ---------------------------------------
 dur() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1"; }
@@ -98,14 +100,19 @@ for entry in "${FILES[@]}"; do
 done
 log "Total durasi audio: ${TOTAL} dtk"
 
-# --- 4. Render video statis + audio gabungan ----------------------------------
+# --- 4. Render footage loop + visualizer + audio gabungan ---------------------
+# Footage 10 dtk di-loop (-stream_loop -1) sampai audio 12 lagu habis
+# (-shortest + overlay shortest=1). Visualizer: showfreqs bar dari audio
+# yang sama (asplit), volume+6dB & ascale=cbrt lalu tinggi bar dilipat
+# 3x (scale+crop) biar geraknya jelas; colorkey buang latar hitamnya,
+# overlay di pita hitam transparan bawah frame.
 ffmpeg -y -hide_banner -loglevel warning -stats \
-  -loop 1 -framerate 5 -i "$WORK_DIR/thumbnail.jpg" \
+  -stream_loop -1 -i "$WORK_DIR/footage-puncak.mp4" \
   -f concat -safe 0 -i "$CONCAT" \
   -i "$META" \
-  -map 0:v -map 1:a -map_metadata 2 \
-  -vf "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,format=yuv420p" \
-  -c:v libx264 -preset veryfast -tune stillimage -crf 20 -r 5 -g 10 \
+  -filter_complex "[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24,drawbox=x=0:y=545:w=1280:h=175:color=black@0.45:t=fill[bg];[1:a]asplit=2[aout][avis];[avis]volume=6dB,showfreqs=s=1200x140:r=24:mode=bar:ascale=cbrt:fscale=log:win_size=2048:colors=0xFFD93D|0xFF6B35,scale=1200:420:flags=neighbor,crop=1200:140:0:280,format=rgba,colorkey=0x000000:0.15:0.1[viz];[bg][viz]overlay=x=40:y=562:shortest=1,format=yuv420p[vout]" \
+  -map "[vout]" -map "[aout]" -map_metadata 2 \
+  -c:v libx264 -preset veryfast -crf 22 -r 24 -g 48 \
   -c:a aac -b:a 256k -ar 48000 -ac 2 \
   -shortest -movflags +faststart \
   "$OUT"
