@@ -1,0 +1,78 @@
+# Usulan workflow .github/workflows/live-sholawat.yml di giants-render.
+# BELUM terpasang: connector GitHub tidak punya izin workflows,
+# pasang lewat GitHub web UI. Workflow Render yang ada tidak bisa dipakai
+# untuk live: timeout 120 menit dan tidak meneruskan secret stream key.
+name: Live Sholawat
+
+on:
+  workflow_dispatch:
+    inputs:
+      live_part:
+        description: "Bagian live: 1 (jam 0-12) atau 2 (jam 12-24)"
+        required: true
+        type: choice
+        options: ["1", "2"]
+      segment:
+        description: "Segmen di dalam live: 0, 1, atau 2"
+        required: true
+        type: choice
+        options: ["0", "1", "2"]
+      wait_until:
+        description: "Epoch detik mulai stream (sinkron overlap), 0 = langsung"
+        required: false
+        default: "0"
+        type: string
+      preflight:
+        description: "1 = hanya cek unduh + probe, tidak live"
+        required: false
+        default: "0"
+        type: choice
+        options: ["0", "1"]
+
+permissions: {}
+
+concurrency:
+  group: live-sholawat-${{ inputs.live_part }}-${{ inputs.segment }}
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: Live Sholawat Segmen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Cache apt packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/apt-cache
+          key: apt-ffmpeg-${{ runner.os }}-v1
+          restore-keys: |
+            apt-ffmpeg-${{ runner.os }}-
+
+      - name: Install ffmpeg
+        run: |
+          set -euo pipefail
+          mkdir -p ~/apt-cache/partial
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq -o Dir::Cache::Archives="$HOME/apt-cache" ffmpeg
+          ffmpeg -version | head -1
+
+      # Live tidak menghasilkan file, jadi tidak ada artifact step.
+      # Stream key hanya lewat secret, tidak pernah di-echo.
+      - name: Run live segment
+        env:
+          LIVE_PART: ${{ inputs.live_part }}
+          SEGMENT: ${{ inputs.segment }}
+          WAIT_UNTIL: ${{ inputs.wait_until }}
+          PREFLIGHT: ${{ inputs.preflight }}
+          YT_STREAM_KEY: ${{ inputs.live_part == '2' && secrets.YT_STREAM_KEY_2 || secrets.YT_STREAM_KEY_1 }}
+        run: |
+          set -euo pipefail
+          bash live-sholawat-24jam.sh

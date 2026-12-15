@@ -25,9 +25,26 @@
 # (anyone-reader), atau isi SOURCE_URL dengan hosting lain yang bisa
 # diunduh runner. Script gagal terlihat jelas kalau yang terunduh HTML.
 #
-# Mode:
+# Mode 2 LIVE (koreksi bro 2026-12-16, bukan 2 upload):
+#   LIVE_PART=1  Live Bagian 1, konten jam 0-12, SEGMENT 0..2
+#   LIVE_PART=2  Live Bagian 2, konten jam 12-24, SEGMENT 0..2
+#   Tiap live 12 jam = 3 job (batas job 6 jam): seg0 0-5, seg1 4:50-10,
+#   seg2 9:50-12 (relatif), overlap 10 menit primary/backup di dalam live.
+#   POTONG PRESISI tepat 12:00:00 (43200 dtk): Bagian 1 offset 0..43200,
+#   Bagian 2 offset 43200..86400. Tanpa hilang, tanpa dobel di titik
+#   potong antar-live. Transcode dengan -ss sebelum -i itu frame-accurate
+#   (ffmpeg decode-buang sampai timestamp tujuan), bukan keyframe kasar.
+#   Teruji 2026-12-16 tes 24 dtk: bagian1 12,000 dtk/360 frame +
+#   bagian2 12,000 dtk/360 frame = sumber 24,000 dtk/720 frame.
+#   Catatan: sumber asli durasinya 23:59:55 (terbaca di YouTube), jadi
+#   Bagian 2 isinya 11:59:55 dan berakhir 5 dtk lebih awal; itu dari
+#   sumbernya, bukan hilang di potongan.
+#   Antar-live: event/link berbeda, jadi tidak bisa seamless di player
+#   yang sama; Live 2 mulai tepat offset 12:00 saat Live 1 selesai
+#   (tanpa jeda konten), link Live 2 dipasang di deskripsi/pinned Live 1.
+#   DRY_RUN=1    cetak mapping part/segmen/offset lalu keluar, tanpa unduh/live.
 #   PREFLIGHT=1  hanya cek unduhan + probe, tidak live.
-#   SEGMENT=n    segmen ke-n (0..4), default 0.
+#   SEGMENT=n    segmen ke-n, default 0. Tanpa LIVE_PART: mode lama 0..4.
 #   WAIT_UNTIL   epoch detik mulai stream (sinkron overlap), opsional.
 #   START_OFFSET / STREAM_SECONDS  override offset/durasi, opsional.
 set -euo pipefail
@@ -37,15 +54,32 @@ DRIVE_ID="${DRIVE_ID:-1lXVU6e19nO-3r0jAAvjLgs308qs4kt-T}"
 SOURCE_URL="${SOURCE_URL:-https://drive.usercontent.google.com/download?id=${DRIVE_ID}&export=download&confirm=t}"
 EXPECTED_SIZE="${EXPECTED_SIZE:-2943518048}"
 SEGMENT="${SEGMENT:-0}"
+LIVE_PART="${LIVE_PART:-}"
+DRY_RUN="${DRY_RUN:-0}"
 # offset & durasi konten per segmen (overlap 600 dtk di tiap handover)
-case "${SEGMENT:-0}" in
-  0) DEF_OFFSET=0;     DEF_SECONDS=18000 ;;
-  1) DEF_OFFSET=17400; DEF_SECONDS=18600 ;;
-  2) DEF_OFFSET=35400; DEF_SECONDS=18600 ;;
-  3) DEF_OFFSET=53400; DEF_SECONDS=18600 ;;
-  4) DEF_OFFSET=71400; DEF_SECONDS=15000 ;;
-  *) DEF_OFFSET=0;     DEF_SECONDS=18000 ;;
-esac
+if [ -n "$LIVE_PART" ]; then
+  case "$LIVE_PART" in
+    1) PART_BASE=0 ;;
+    2) PART_BASE=43200 ;;
+    *) echo "LIVE_PART harus 1 atau 2" >&2; exit 1 ;;
+  esac
+  case "$SEGMENT" in
+    0) REL_OFFSET=0;     DEF_SECONDS=18000 ;;
+    1) REL_OFFSET=17400; DEF_SECONDS=18600 ;;
+    2) REL_OFFSET=35400; DEF_SECONDS=7800 ;;
+    *) echo "SEGMENT harus 0..2 untuk mode 2 live" >&2; exit 1 ;;
+  esac
+  DEF_OFFSET=$(( PART_BASE + REL_OFFSET ))
+else
+  case "$SEGMENT" in
+    0) DEF_OFFSET=0;     DEF_SECONDS=18000 ;;
+    1) DEF_OFFSET=17400; DEF_SECONDS=18600 ;;
+    2) DEF_OFFSET=35400; DEF_SECONDS=18600 ;;
+    3) DEF_OFFSET=53400; DEF_SECONDS=18600 ;;
+    4) DEF_OFFSET=71400; DEF_SECONDS=15000 ;;
+    *) echo "SEGMENT harus 0..4" >&2; exit 1 ;;
+  esac
+fi
 START_OFFSET="${START_OFFSET:-$DEF_OFFSET}"
 STREAM_SECONDS="${STREAM_SECONDS:-$DEF_SECONDS}"
 WAIT_UNTIL="${WAIT_UNTIL:-0}"
@@ -60,12 +94,16 @@ bash -n "$0" || { echo "sintaks script rusak" >&2; exit 1; }
 for cmd in ffmpeg ffprobe curl python3; do
   command -v "$cmd" >/dev/null || { echo "$cmd tidak ada di runner" >&2; exit 1; }
 done
-case "$SEGMENT" in 0|1|2|3|4) ;; *) echo "SEGMENT harus 0..4" >&2; exit 1;; esac
-if [ "$PREFLIGHT" != "1" ] && [ -z "${YT_STREAM_KEY:-}" ]; then
+if [ "$PREFLIGHT" != "1" ] && [ "$DRY_RUN" != "1" ] && [ -z "${YT_STREAM_KEY:-}" ]; then
   echo "YT_STREAM_KEY kosong: pasang secret di repo, jangan tulis key di script" >&2
   exit 1
 fi
-log "Cek awal OK: segmen $SEGMENT, offset ${START_OFFSET} dtk, stream ${STREAM_SECONDS} dtk, preflight=$PREFLIGHT"
+log "Cek awal OK: live_part=${LIVE_PART:-lama} segmen $SEGMENT, offset ${START_OFFSET} dtk, stream ${STREAM_SECONDS} dtk, preflight=$PREFLIGHT"
+if [ "$DRY_RUN" = "1" ]; then
+  if [ $(( SEGMENT % 2 )) -eq 0 ]; then DRY_INGEST=primary; else DRY_INGEST=backup; fi
+  log "DRY_RUN live_part=${LIVE_PART:-lama} segment=$SEGMENT ingest=$DRY_INGEST offset=$START_OFFSET seconds=$STREAM_SECONDS end=$(( START_OFFSET + STREAM_SECONDS ))"
+  exit 0
+fi
 
 # --- 2. Unduh sumber + pastikan bukan halaman login ---------------------------
 if [ ! -s "$SRC" ]; then

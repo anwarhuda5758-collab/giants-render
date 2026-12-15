@@ -1,3 +1,56 @@
+# Rencana Live Sholawat — 2 Live 12 Jam Berurutan (KOREKSI)
+
+Status: **persiapan saja, belum dispatch, belum live, bukan upload**
+(2026-12-16). Koreksi bro: jadi **2 live**, bukan 2 upload, dan bukan
+1 live 24 jam. Channel ShadowLull ASMR, akun aanhuda99@gmail.com.
+
+## Potong presisi 12:00:00
+- Live Bagian 1: konten **0–12 jam** (offset 0–43200 dtk).
+- Live Bagian 2: konten **12–24 jam** (offset 43200–86400 dtk).
+- Tepat di 12:00:00, tanpa hilang, tanpa dobel di titik potong.
+  Transcode `-ss` sebelum `-i` frame-accurate, bukan keyframe kasar.
+- Cek durasi teruji (tes sumber 24 dtk, metode sama): Bagian 1
+  **12,000 dtk / 360 frame** + Bagian 2 **12,000 dtk / 360 frame**
+  = sumber 24,000 dtk / 720 frame. Pas, tidak ada frame hilang/dobel.
+- Sumber asli terbaca **23:59:55** di YouTube, jadi Bagian 2 isinya
+  11:59:55 (berakhir 5 dtk lebih awal dari sumbernya, bukan potongan).
+
+## Jadwal segmen (batas job GitHub Actions 6 jam)
+Tiap live 12 jam = 3 job, overlap 10 menit primary/backup di dalam
+live yang sama (feed dobel hanya untuk failover, penonton lihat satu):
+- Live 1: seg0 primary 0:00–5:00, seg1 backup 4:50–10:00,
+  seg2 primary 9:50–12:00.
+- Live 2: seg0 primary 12:00–17:00, seg1 backup 16:50–22:00,
+  seg2 primary 21:50–24:00.
+- Dispatch tiap job 40 menit sebelum stream mulai (unduh 2,9 GB),
+  `WAIT_UNTIL` menyinkronkan mulai ke jam dinding. Umur job maks
+  5j50m (seg2 hanya 2j50m), di bawah batas 6 jam.
+- Antar-live jujur: event/link berbeda, jadi tidak bisa seamless di
+  player yang sama. Yang dibuat tanpa jeda konten: Live 2 mulai tepat
+  offset 12:00 saat Live 1 selesai; link Live 2 dipasang di
+  deskripsi + pinned comment Live 1 sebelum mulai.
+
+## Syarat sebelum dispatch (belum beres)
+1. File Drive `SHOLAWAT 24 JAM.mp4` id
+   `1lXVU6e19nO-3r0jAAvjLgs308qs4kt-T` masih privat untuk publik
+   (teruji ulang 2026-12-16: unduhan publik membalas halaman login),
+   runner belum bisa unduh. Ubah sharing jadi anyone-reader.
+2. Workflow Render yang ada tidak bisa untuk live (timeout 120 menit,
+   tanpa secret). Pasang usulan `live-sholawat-workflow.yml` sebagai
+   `.github/workflows/live-sholawat.yml` lewat GitHub web UI
+   (timeout 360, input part/segment/wait_until/preflight).
+3. Dua event live dibuat di Studio ShadowLull ASMR (Bagian 1 & 2),
+   auto-start/auto-stop mati, stream key masing-masing dipasang
+   sebagai secret `YT_STREAM_KEY_1` dan `YT_STREAM_KEY_2`.
+4. Preflight dulu (`preflight=1`) + uji failover unlisted pendek.
+5. Pantauan tiap 5 menit selama live + dispatch segmen berikutnya
+   terjadwal; pasang saat dispatch pertama.
+
+Artifact: live tidak menghasilkan file, workflow usulan tanpa artifact
+step (pola `output/**/*.mp4` workflow Render tidak relevan untuk live).
+
+---
+
 # Rencana Live Sholawat 24 Jam — aanhuda99@gmail.com
 
 Status: **persiapan saja, belum dispatch, belum live** (2026-12-16).
