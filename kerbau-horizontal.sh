@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # kerbau-horizontal.sh — kerbau1.mp4 (Drive) jadi horizontal 16:9.
-# Visual kembar kanan-kiri (mirror twin): kiri normal, kanan hflip,
-# keduanya utuh tidak gepeng/tidak dipotong, background blur.
+# Visual kembar 2 bagian saja: kiri normal 960x1080 penuh,
+# kanan hflip (mirror) 960x1080 penuh, crop penuh (scale increase + crop).
+# TANPA background blur / overlay / kotak-kotak: hstack langsung = 1920x1080.
 # Hasil 1920x1080 + contoh 5 detik untuk cek frame.
+# CONTOH_SAJA=1 berhenti setelah contoh 5 detik (cek gaya sebelum render penuh).
 # Audio dimastering loudnorm -14 LUFS / TP -1.5 bila ada audio.
 set -euo pipefail
 
@@ -23,7 +25,7 @@ for cmd in ffmpeg ffprobe curl python3; do
   command -v "$cmd" >/dev/null || { echo "$cmd tidak ada" >&2; exit 1; }
 done
 FILTERS="$(ffmpeg -hide_banner -filters 2>/dev/null)"
-for f in split scale crop gblur overlay eq format setsar loudnorm hflip hstack; do
+for f in split scale crop format setsar loudnorm hflip hstack; do
   grep -qw "$f" <<<"$FILTERS" || { echo "filter $f tidak tersedia" >&2; exit 1; }
 done
 ENCODERS="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
@@ -56,7 +58,8 @@ HAS_AUDIO="$(ffprobe -v error -select_streams a -show_entries stream=index -of c
 log "Asli: ${W}x${H}, durasi ${DUR}s, rotate=${ROT:-0}, audio=${HAS_AUDIO:-tidak ada}"
 [ -n "$W" ] && [ -n "$H" ] || { echo "ERROR probe resolusi gagal" >&2; exit 1; }
 
-FILTER="[0:v]split=3[bg0][kiri0][kanan0];[bg0]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,gblur=sigma=40,eq=brightness=-0.05:saturation=0.9[bg];[kiri0]scale=960:1080:force_original_aspect_ratio=decrease[kiri];[kanan0]hflip,scale=960:1080:force_original_aspect_ratio=decrease[kanan];[kiri][kanan]hstack[kembar];[bg][kembar]overlay=(W-w)/2:(H-h)/2,format=yuv420p,setsar=1[v]"
+# 2 bagian penuh: tiap sisi scale increase lalu crop tepat 960x1080.
+FILTER="[0:v]split=2[kiri0][kanan0];[kiri0]scale=960:1080:force_original_aspect_ratio=increase,crop=960:1080,setsar=1[kiri];[kanan0]hflip,scale=960:1080:force_original_aspect_ratio=increase,crop=960:1080,setsar=1[kanan];[kiri][kanan]hstack,format=yuv420p,setsar=1[v]"
 
 render() {
   local out="$1"; shift
@@ -79,7 +82,12 @@ render "$CONTOH" -ss 5 -t 5
 CW="$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$CONTOH")"
 CH="$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$CONTOH")"
 [ "$CW" = "1920" ] && [ "$CH" = "1080" ] || { echo "ERROR contoh bukan 1920x1080: ${CW}x${CH}" >&2; exit 1; }
-log "Contoh OK: 1920x1080"
+log "Contoh OK: 1920x1080 (kiri 960x1080 + kanan mirror 960x1080, penuh)"
+if [ "${CONTOH_SAJA:-0}" = "1" ]; then
+  ls -lh "$CONTOH"
+  log "SELESAI CONTOH SAJA: $CONTOH — cek dulu, render penuh belum jalan"
+  exit 0
+fi
 
 # --- 5. Render penuh ---
 log "Render penuh horizontal 1920x1080 visual kembar kanan-kiri mirror..."
