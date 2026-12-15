@@ -4,9 +4,10 @@
 # Negoro Angin, Laut Kidul, Terbelah Jadi Dua, Dahlia, Pulung, Pamit Rabi,
 # Tamu Undangan, Denok, Ego Wong Tuo, Tunggal Eka, Rasah Bali, Nemen.
 # Visual: footage dashcam Jalan Raya Puncak kebun teh (10 dtk, 1280x720)
-# di-loop sampai audio habis, diedit lagi + audio visualizer showfreqs
-# kecil saja (bar kuning-oranye 640x64 transparan, tanpa pita hitam,
-# di tengah bawah) bergerak ikut lagu, tidak mengganggu footage. Hasil:
+# di-loop sampai audio habis, diedit lagi + audio visualizer showcqt
+# nomor 1 pilihan bro (bar spektrum musikal kuning-emas 760x120
+# transparan, tanpa pita hitam, di tengah bawah) bergerak ikut lagu,
+# tidak mengganggu footage. Hasil:
 # output/full-album-12-lagu.mp4 (H.264 + AAC 256k, faststart, chapters).
 # File sumber di-hosting sementara di muse.ai/files, kedaluwarsa
 # 2026-12-17 15:34 UTC (23:34 WITA; footage 15:39 UTC) — dispatch sebelum itu.
@@ -44,7 +45,7 @@ for cmd in ffmpeg ffprobe curl sha256sum python3; do
 done
 python3 -c "import sys; print('[full-album-12] python OK')" || exit 1
 FILTERS="$(ffmpeg -hide_banner -filters 2>/dev/null)"
-for f in scale crop format fps overlay colorkey colorchannelmixer asplit volume showfreqs; do
+for f in scale crop format fps overlay colorkey colorchannelmixer asplit volume highpass bass treble showcqt; do
   grep -qw "$f" <<<"$FILTERS" || { echo "filter ffmpeg '$f' tidak tersedia" >&2; exit 1; }
 done
 ENCODERS="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
@@ -53,7 +54,7 @@ for e in libx264 aac; do
 done
 [ "${#FILES[@]}" -eq 12 ] || { echo "jumlah lagu bukan 12" >&2; exit 1; }
 ffmpeg -version | head -1
-log "Cek awal OK: 12 lagu + footage Puncak + visualizer kecil showfreqs"
+log "Cek awal OK: 12 lagu + footage Puncak + visualizer showcqt kuning-emas"
 
 # --- 2. Unduh + verifikasi checksum -------------------------------------------
 download_one() {
@@ -103,18 +104,20 @@ log "Total durasi audio: ${TOTAL} dtk"
 
 # --- 4. Render footage loop + visualizer + audio gabungan ---------------------
 # Footage 10 dtk di-loop (-stream_loop -1) sampai audio 12 lagu habis
-# (-shortest + overlay shortest=1). Visualizer kecil saja: showfreqs bar
-# 640x64 dari audio yang sama (asplit), volume-3dB & ascale=cbrt lalu
-# tinggi bar dilipat 2x (scale+crop) biar geraknya tetap jelas tapi
-# tidak jenuh; colorkey buang latar hitamnya jadi transparan penuh
-# (tanpa pita hitam), alpha 0.9, overlay di tengah bawah (x=320,y=636)
-# di area dashboard, footage Puncak tidak terganggu.
-# Sudah dites frame lokal 6 dtk: bar kecil kuning-oranye, bersih.
+# (-shortest + overlay shortest=1). Visualizer nomor 1 pilihan bro:
+# showcqt bar spektrum musikal kuning-emas dari audio yang sama
+# (asplit; khusus visualizer: highpass 80Hz, bass -6, treble +6,
+# volume +9dB biar bar hidup), s=480x120 bar bersih tanpa sonogram/
+# axis, di-scale neighbor ke 760x120 biar bar lebih tebal,
+# cscheme emas kedua kanal, colorkey buang latar hitamnya jadi
+# transparan penuh (tanpa pita hitam), alpha 0.9, overlay tengah
+# bawah (x=260,y=580), footage Puncak tidak terganggu.
+# Sudah dites frame lokal 6 dtk: cocok contoh yang dipilih bro.
 ffmpeg -y -hide_banner -loglevel warning -stats \
   -stream_loop -1 -i "$WORK_DIR/footage-puncak.mp4" \
   -f concat -safe 0 -i "$CONCAT" \
   -i "$META" \
-  -filter_complex "[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24[bg];[1:a]asplit=2[aout][avis];[avis]volume=-3dB,showfreqs=s=640x64:r=24:mode=bar:ascale=cbrt:fscale=log:win_size=2048:colors=0xFFD93D|0xFF8C42,scale=640:128:flags=neighbor,crop=640:64:0:64,format=rgba,colorkey=0x000000:0.15:0.1,colorchannelmixer=aa=0.9[viz];[bg][viz]overlay=x=320:y=636:shortest=1,format=yuv420p[vout]" \
+  -filter_complex "[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24[bg];[1:a]asplit=2[aout][avis];[avis]highpass=f=80,bass=g=-6,treble=g=6,volume=9dB,showcqt=s=480x120:fps=24:bar_h=120:axis_h=0:sono_h=0:axis=0:bar_v=20:bar_g=1.5:tc=0.3:count=6:basefreq=50:endfreq=12000:cscheme=1|0.85|0.2|1|0.85|0.2,scale=760:120:flags=neighbor,format=rgba,colorkey=0x000000:0.15:0.1,colorchannelmixer=aa=0.9[viz];[bg][viz]overlay=x=260:y=580:shortest=1,format=yuv420p[vout]" \
   -map "[vout]" -map "[aout]" -map_metadata 2 \
   -c:v libx264 -preset veryfast -crf 22 -r 24 -g 48 \
   -c:a aac -b:a 256k -ar 48000 -ac 2 \
