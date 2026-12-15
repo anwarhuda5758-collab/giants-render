@@ -128,16 +128,16 @@ if os.environ.get("STILL"):
 # 11dtk, gate thr0.17 (lebih jarang dari Hari1 0.14) vol0.055 LP5200
 # super lembut. Desis dibuang: highshelf7.5k-10 LP7600 afftdn. -21.5 LUFS.
 CHAIN = ("[0:a]volume=0.95,lowpass=f=6800,lowshelf=f=180:g=2.5[a0];"
-         "[1:a]volume=0.055,agate=threshold=0.17:ratio=6:attack=12:release=500,"
+         "[1:a]volume=0.028,agate=threshold=0.17:ratio=6:attack=12:release=500,"
          "lowpass=f=5200,equalizer=f=4500:t=q:w=1:g=-6[a1];"
          "[a0][a1]amix=inputs=2:normalize=0,"
          "highpass=f=65,afftdn=nr=9:nf=-48,lowshelf=f=200:g=2,"
-         "equalizer=f=3200:t=q:w=1:g=-2,equalizer=f=5500:t=q:w=1.2:g=-6,"
-         "highshelf=f=7500:g=-10,lowpass=f=7600,"
-         "acompressor=threshold=-28dB:ratio=2:attack=35:release=900,"
-         "alimiter=limit=0.4:level=false:attack=8:release=200")
-INPUTS = ["-ss", "74", "-t", "62", "-i", "suara-api-utama.mp3",
-          "-ss", "11", "-stream_loop", "-1", "-t", "62", "-i", "suara-kretek.mp3"]
+         "equalizer=f=3200:t=q:w=1:g=-2,equalizer=f=5500:t=q:w=1.2:g=-2,"
+         "highshelf=f=7500:g=-3,lowpass=f=10000,"
+         "acompressor=threshold=-24dB:ratio=4:attack=5:release=900,"
+         "alimiter=limit=0.25:level=false:attack=8:release=200")
+INPUTS = ["-stream_loop", "-1", "-ss", "74", "-t", "62", "-i", "suara-api-utama.mp3",
+          "-stream_loop", "-1", "-ss", "11", "-t", "62", "-i", "suara-kretek.mp3"]
 def run(args):
     return subprocess.run(args, capture_output=True, text=True)
 r = run(["ffmpeg", "-hide_banner", *INPUTS,
@@ -147,12 +147,17 @@ m = re.search(r"\{\s*\"input_i\".*?\}", r.stderr, re.S)
 if not m:
     sys.exit("STOP: ukur loudnorm pass1 gagal\n" + r.stderr[-800:])
 meas = json.loads(m.group(0)); print("QC ukur pass1", meas, flush=True)
-ln = (f"loudnorm=I=-21.5:TP=-5:LRA=5:measured_I={meas['input_i']}:measured_TP={meas['input_tp']}"
-      f":measured_LRA={meas['input_lra']}:measured_thresh={meas['input_thresh']}"
-      f":offset={meas['target_offset']}:linear=true")
+if all(math.isfinite(float(meas[k])) for k in
+       ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")):
+    ln = (f"loudnorm=I=-21.5:TP=-5:LRA=5:measured_I={meas['input_i']}:measured_TP={meas['input_tp']}"
+          f":measured_LRA={meas['input_lra']}:measured_thresh={meas['input_thresh']}"
+          f":offset={meas['target_offset']}:linear=true")
+else:
+    print("PERINGATAN: ukur loudnorm tidak finite (audio senyap?), pakai loudnorm 1-pass")
+    ln = "loudnorm=I=-21.5:TP=-5:LRA=5"
 subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *INPUTS,
                 "-filter_complex",
-                CHAIN + f",{ln},alimiter=limit=0.5:level=false:attack=5:release=150,"
+                CHAIN + f",{ln},alimiter=limit=0.25:level=false:attack=5:release=150,"
                         "aresample=48000,atrim=0:60,afade=t=in:d=0.3,afade=t=out:st=59.7:d=0.3[a]",
                 "-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "suara-hari6.m4a"], check=True)
 
