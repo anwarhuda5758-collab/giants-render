@@ -177,16 +177,16 @@ if os.environ.get("STILL"):
 # hujan jauh samar vol0.26 HP350 LP2600 (di bawah Hari1 0.42, salju
 # senyap). Tanpa jingle Natal (hak cipta + ganggu tidur). -23.5 LUFS.
 CHAIN = ("[0:a]volume=0.78,lowpass=f=6200[a0];"
-         "[1:a]volume=0.03,agate=threshold=0.19:ratio=6:attack=12:release=500,"
+         "[1:a]volume=0.015,agate=threshold=0.19:ratio=6:attack=12:release=500,"
          "lowpass=f=4800,equalizer=f=4500:t=q:w=1:g=-7[a1];"
          "[2:a]volume=0.26,highpass=f=350,lowpass=f=2600,"
          "equalizer=f=5000:t=q:w=1:g=-9[a2];"
          "[a0][a1][a2]amix=inputs=3:normalize=0,"
          "highpass=f=70,afftdn=nr=9:nf=-48,lowshelf=f=200:g=1,"
-         "equalizer=f=3200:t=q:w=1:g=-3,equalizer=f=5500:t=q:w=1.2:g=-7,"
-         "highshelf=f=7500:g=-11,lowpass=f=7200,"
-         "acompressor=threshold=-30dB:ratio=3:attack=25:release=700,"
-         "alimiter=limit=0.4:level=false:attack=8:release=200")
+         "equalizer=f=3200:t=q:w=1:g=-3,equalizer=f=5500:t=q:w=1.2:g=-2,"
+         "highshelf=f=7500:g=-3,lowpass=f=10000,"
+         "acompressor=threshold=-24dB:ratio=4:attack=5:release=700,"
+         "alimiter=limit=0.25:level=false:attack=8:release=200")
 INPUTS = ["-ss", "128", "-t", "62", "-i", "suara-api-utama.mp3",
           "-ss", "23", "-stream_loop", "-1", "-t", "62", "-i", "suara-kretek.mp3",
           "-ss", "31", "-stream_loop", "-1", "-t", "62", "-i", "suara-hujan-lembut.mp3"]
@@ -204,7 +204,7 @@ ln = (f"loudnorm=I=-23.5:TP=-5:LRA=5:measured_I={meas['input_i']}:measured_TP={m
       f":offset={meas['target_offset']}:linear=true")
 subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *INPUTS,
                 "-filter_complex",
-                CHAIN + f",{ln},alimiter=limit=0.5:level=false:attack=5:release=150,"
+                CHAIN + f",{ln},alimiter=limit=0.25:level=false:attack=5:release=150,"
                         "aresample=48000,atrim=0:60,afade=t=in:d=0.3,afade=t=out:st=59.7:d=0.3[a]",
                 "-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "suara-hari7.m4a"], check=True)
 
