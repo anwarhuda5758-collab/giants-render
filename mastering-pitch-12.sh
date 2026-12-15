@@ -14,9 +14,12 @@
 # hasil dibungkus ke output/<slug>-pitch3-mastering.mp4 (video statis + audio)
 # dan MP3 asli + QC + SHA256 ditempel sebagai ZIP di ekor MP4.
 # Ekstrak MP3 asli: unzip output/<slug>-pitch3-mastering.mp4
-# Tanpa secret/token: file Drive harus bisa diakses publik ("siapa saja yang
-# punya link"); kalau tidak, lagu itu gagal terlihat dengan pesan jelas dan
-# lagu lain tetap jalan.
+# Tanpa secret/token. 10 lagu yang gagal di run #48-#56,#58 di-hosting
+# sementara di muse.ai/files (kedaluwarsa 2026-12-16 15:04 UTC) dan
+# diunduh dari sana dulu; Drive publik jadi fallback. Negoro Angin &
+# Rasah Bali (sukses) tetap dari Drive. Terbelah Jadi Dua di Drive privat
+# (bukan anyone-reader), 11 lain anyone-reader tapi unduhan Drive dari
+# runner tetap gagal untuk 9 di antaranya, jadi hosting dipakai.
 set -uo pipefail
 
 PITCH_SEMITONES="${PITCH_SEMITONES:-3}"
@@ -24,20 +27,20 @@ OUTPUT_DIR="${OUTPUT_DIR:-output}"
 WORK_DIR="${WORK_DIR:-work-mastering-pitch-12}"
 ONLY="${ONLY:-}"
 
-# slug|Judul Persis|drive_file_id
+# slug|Judul Persis|drive_file_id|hosted_url (boleh kosong)
 SONGS=(
-  "negoro-angin|Negoro Angin|1iDDeCYH7xMmujGOaDqpVbBDLxs4zzLyo"
-  "laut-kidul|Laut Kidul|1sm3cVtCY7-0NYV-gJGWJ1lDxiUK9WEs3"
-  "terbelah-jadi-dua|Terbelah Jadi Dua|1HeyCBgsvuGGnurUWYlBMRosyKdvr2lYH"
-  "dahlia|Dahlia|1NDv93xeGwqZ98mdkTfVlBvzQN-Jt2WLL"
-  "pulung|Pulung|1ltkdDGNIH-k2n-BkbkQl5ASuNVynZ5N-"
-  "pamit-rabi|Pamit Rabi|11d66EW-vpgKb5hZslH-hMCaQTKIIJN9L"
-  "tamu-undangan|Tamu Undangan|1BmgGtGg3DseboZRlgUFJtODk2C_xDeL7"
-  "denok|Denok|1pBryhpcNcFJtpEZ6ZmPW_6pSiSpJzsIL"
-  "ego-wong-tuo|Ego Wong Tuo|1EPjGiuBi78h9ycTjrYWUH04VrGn6HGcf"
-  "tunggal-eka|Tunggal Eka|1LZvVhtgbq2o02v-KOnJJJUMOTLqfXGEo"
-  "rasah-bali|Rasah Bali|1Cx-Xh5EkE0bE4lJN9vlpGqVm3Gci3U-j"
-  "nemen|Nemen|1_lJl0xETJyK8_4ZzJkhmwbadReAgnx6i"
+  "negoro-angin|Negoro Angin|1iDDeCYH7xMmujGOaDqpVbBDLxs4zzLyo|"
+  "laut-kidul|Laut Kidul|1sm3cVtCY7-0NYV-gJGWJ1lDxiUK9WEs3|https://muse.ai/files/1528776000309971/2101203737950603/cvtamtkzyb83r5d0qcjb5gtq/laut-kidul.m4a"
+  "terbelah-jadi-dua|Terbelah Jadi Dua|1HeyCBgsvuGGnurUWYlBMRosyKdvr2lYH|https://muse.ai/files/1528776000309971/1835856177633927/cmypys23ouqat1s1eheilet7/terbelah-jadi-dua.m4a"
+  "dahlia|Dahlia|1NDv93xeGwqZ98mdkTfVlBvzQN-Jt2WLL|https://muse.ai/files/1528776000309971/2374847060021867/8n461f418g9ujxsu7ggalrcj/dahlia.m4a"
+  "pulung|Pulung|1ltkdDGNIH-k2n-BkbkQl5ASuNVynZ5N-|https://muse.ai/files/1528776000309971/1169122052376730/k8n27a8u5co4bqtml9nokz23/pulung.m4a"
+  "pamit-rabi|Pamit Rabi|11d66EW-vpgKb5hZslH-hMCaQTKIIJN9L|https://muse.ai/files/1528776000309971/1531876355425354/gp1iexlxvhwhneek6yx34zml/pamit-rabi.m4a"
+  "tamu-undangan|Tamu Undangan|1BmgGtGg3DseboZRlgUFJtODk2C_xDeL7|https://muse.ai/files/1528776000309971/1719661363020857/40mgc0yu8i2p0nk5xeg7r327/tamu-undangan.m4a"
+  "denok|Denok|1pBryhpcNcFJtpEZ6ZmPW_6pSiSpJzsIL|https://muse.ai/files/1528776000309971/2219517842318245/99tpjezdg42n4xahokra8myy/denok.m4a"
+  "ego-wong-tuo|Ego Wong Tuo|1EPjGiuBi78h9ycTjrYWUH04VrGn6HGcf|https://muse.ai/files/1528776000309971/2158530991690908/japzuuvymayb7ey68v1rcyoh/ego-wong-tuo.m4a"
+  "tunggal-eka|Tunggal Eka|1LZvVhtgbq2o02v-KOnJJJUMOTLqfXGEo|https://muse.ai/files/1528776000309971/1534671858523894/thpe30htc82h6juuzt4z7kqm/tunggal-eka.m4a"
+  "rasah-bali|Rasah Bali|1Cx-Xh5EkE0bE4lJN9vlpGqVm3Gci3U-j|"
+  "nemen|Nemen|1_lJl0xETJyK8_4ZzJkhmwbadReAgnx6i|https://muse.ai/files/1528776000309971/1642572030506726/nid25hn7hqyww61gfzchp3yh/nemen.mp3"
 )
 
 export PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONNOUSERSITE=1 DO_NOT_TRACK=1
@@ -85,24 +88,30 @@ is_audio() {
 dur() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1"; }
 
 process_one() {
-  local slug="$1" title="$2" drive_id="$3"
+  local slug="$1" title="$2" drive_id="$3" hosted_url="${4:-}"
   local base="${slug}-pitch${PITCH_SEMITONES}-mastering"
   local wd="$WORK_DIR/$slug"
   mkdir -p "$wd"
   lg() { echo "[$slug] $*"; }
   local src="$wd/source.bin"
-  lg "Unduh Drive id=$drive_id ($title)..."
-  curl -sL --fail --retry 3 --retry-delay 5 -o "$src" \
-    "https://drive.google.com/uc?export=download&id=${drive_id}&confirm=t" || true
+  lg "Unduh $title (hosted=${hosted_url:-kosong} drive_id=$drive_id)..."
+  if [ -n "$hosted_url" ]; then
+    curl -sL --fail --retry 3 --retry-delay 5 -o "$src" "$hosted_url" || true
+    lg "Hosted: ukuran $(stat -c%s "$src" 2>/dev/null || echo 0) byte"
+  fi
   if ! is_audio "$src"; then
     curl -sL --fail --retry 3 --retry-delay 5 -o "$src" \
       "https://drive.usercontent.google.com/download?id=${drive_id}&export=download&confirm=t" || true
+  fi
+  if ! is_audio "$src"; then
+    curl -sL --fail --retry 3 --retry-delay 5 -o "$src" \
+      "https://drive.google.com/uc?export=download&id=${drive_id}&confirm=t" || true
   fi
   if ! is_audio "$src" && [ -x "$VENV_DIR/bin/python" ]; then
     "$VENV_DIR/bin/python" -m gdown "$drive_id" -O "$src" --fuzzy || true
   fi
   if ! is_audio "$src"; then
-    lg "ERROR: file Drive bukan audio / tidak bisa diakses publik. Cek sharing link Drive."
+    lg "ERROR: unduhan bukan audio (hosted+Drive+gdown gagal). Ukuran=$(stat -c%s "$src" 2>/dev/null || echo 0) head=$(head -c 120 "$src" 2>/dev/null | tr '\n' ' ')"
     return 1
   fi
   local src_dur; src_dur="$(dur "$src")"
@@ -184,10 +193,10 @@ PY
 declare -a PIDS=() LABELS=()
 found=0
 for entry in "${SONGS[@]}"; do
-  IFS='|' read -r slug title drive_id <<<"$entry"
+  IFS='|' read -r slug title drive_id hosted_url <<<"$entry"
   if [ -n "$ONLY" ] && [ "$ONLY" != "$slug" ]; then continue; fi
   found=1
-  process_one "$slug" "$title" "$drive_id" > "$WORK_DIR/$slug.log" 2>&1 &
+  process_one "$slug" "$title" "$drive_id" "$hosted_url" > "$WORK_DIR/$slug.log" 2>&1 &
   PIDS+=($!); LABELS+=("$slug ($title)")
 done
 [ "$found" = 1 ] || { echo "ONLY='$ONLY' tidak dikenal" >&2; exit 1; }
