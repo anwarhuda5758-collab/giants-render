@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mastering JERNIH v2 — bersih, bening, merdu, stereo (standar Jo).
+"""Mastering JERNIH v3 — bening bersih lembut (upgrade 15 Des 2026) — bersih, bening, merdu, stereo (standar Jo).
 
 Kenapa update: rantai lama over-process (separasi harmonic-percussive
 kuat + lowpass 6-6,5 kHz + dehiss + EQ potong + crest-cap 1,5 dB)
@@ -181,6 +181,31 @@ def loudnorm_i(path):
     return float(d["input_i"]), float(d["input_tp"]), float(d["input_lra"])
 
 
+
+def polish_lembut(y):
+    """v3: buang rumble/DC, jinakkan harsh 6-9kHz sangat lembut via FFT shelf."""
+    y = y.astype(np.float64)
+    y -= y.mean(axis=0, keepdims=True)
+    # highpass 35Hz sederhana (1-pole berurutan)
+    a = np.exp(-2*np.pi*35/SR)
+    for ch in range(2):
+        x=y[:,ch]; out=np.zeros_like(x); prev=0.0; prevx=0.0
+        for i in range(len(x)):
+            out[i]=a*(prev+x[i]-prevx); prev=out[i]; prevx=x[i]
+        y[:,ch]=out
+    # FFT shelf lembut: -1.5dB di atas 9kHz, -0.8dB 6-9kHz (anti menusuk, detail tetap)
+    n=len(y); spec=np.fft.rfft(y,axis=0); freqs=np.fft.rfftfreq(n,1/SR)
+    gain=np.ones_like(freqs)
+    gain[(freqs>=6000)&(freqs<9000)]=10**(-0.8/20)
+    gain[freqs>=9000]=10**(-1.5/20)
+    # haluskan transisi
+    k=51; gain=np.convolve(gain,np.ones(k)/k,mode='same')
+    y=np.fft.irfft(spec*gain[:,None],n=n,axis=0)
+    # soft limiter tanh lembut di atas 0.89
+    over=np.abs(y)>0.89
+    y[over]=np.sign(y[over])*(0.89+0.05*np.tanh((np.abs(y[over])-0.89)/0.05))
+    return y.astype(np.float32)
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("api")
@@ -223,6 +248,7 @@ if __name__ == "__main__":
     y[:f] *= np.linspace(0, 1, f)[:, None].astype(np.float32)
     y[-f:] *= np.linspace(1, 0, f)[:, None].astype(np.float32)
 
+    y = polish_lembut(y)
     encode(y, a.keluar)
     i0, _, _ = loudnorm_i(a.keluar)
     trim = a.lufs - i0
@@ -235,7 +261,7 @@ if __name__ == "__main__":
     sesudah = stats(decode(a.keluar))
     lufs, tp, lra = loudnorm_i(a.keluar)
     print(json.dumps({
-        "standar": "bersih bening merdu stereo, bypass-first",
+        "standar": "v3 bening bersih lembut, bypass-first + polish lembut",
         "sebelum": sebelum, "sesudah": sesudah, **duck,
         "cap_db_di_atas_bed": a.cap, "ambang_db": a.ambang,
         "trim_linear_db": round(trim, 2),
