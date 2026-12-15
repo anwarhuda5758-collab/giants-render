@@ -30,9 +30,14 @@
 #   LIVE_PART=2  Live Bagian 2, konten jam 12-24, SEGMENT 0..2
 #   Tiap live 12 jam = 3 job (batas job 6 jam): seg0 0-5, seg1 4:50-10,
 #   seg2 9:50-12 (relatif), overlap 10 menit primary/backup di dalam live.
-#   POTONG PRESISI tepat 12:00:00 (43200 dtk): Bagian 1 offset 0..43200,
-#   Bagian 2 offset 43200..86400. Tanpa hilang, tanpa dobel di titik
-#   potong antar-live. Transcode dengan -ss sebelum -i itu frame-accurate
+#   POTONG di CUT_OFFSET (env, default 43200 = 12:00:00; isi hasil
+#   cari-jeda-sholawat.sh, boleh desimal mis. 43123.456, rentang sah
+#   39600..46800): seg2 Bagian 1 BERAKHIR tepat di CUT_OFFSET, seg0
+#   Bagian 2 MULAI tepat di CUT_OFFSET. Seg0/seg1 Bagian 2 ikut bergeser
+#   mengikuti CUT_OFFSET (overlap 10 menit tetap), durasi seg2 Bagian 2
+#   menyesuaikan supaya tetap berakhir di 86400 (ekor sumber utuh).
+#   Tanpa hilang, tanpa dobel di titik potong antar-live.
+#   Transcode dengan -ss sebelum -i itu frame-accurate
 #   (ffmpeg decode-buang sampai timestamp tujuan), bukan keyframe kasar.
 #   Teruji 2026-12-16 tes 24 dtk: bagian1 12,000 dtk/360 frame +
 #   bagian2 12,000 dtk/360 frame = sumber 24,000 dtk/720 frame.
@@ -40,13 +45,15 @@
 #   Bagian 2 isinya 11:59:55 dan berakhir 5 dtk lebih awal; itu dari
 #   sumbernya, bukan hilang di potongan.
 #   Antar-live: event/link berbeda, jadi tidak bisa seamless di player
-#   yang sama; Live 2 mulai tepat offset 12:00 saat Live 1 selesai
+#   yang sama; Live 2 mulai tepat di CUT_OFFSET saat Live 1 selesai
 #   (tanpa jeda konten), link Live 2 dipasang di deskripsi/pinned Live 1.
 #   DRY_RUN=1    cetak mapping part/segmen/offset lalu keluar, tanpa unduh/live.
 #   PREFLIGHT=1  hanya cek unduhan + probe, tidak live.
 #   SEGMENT=n    segmen ke-n, default 0. Tanpa LIVE_PART: mode lama 0..4.
 #   WAIT_UNTIL   epoch detik mulai stream (sinkron overlap), opsional.
-#   START_OFFSET / STREAM_SECONDS  override offset/durasi, opsional.
+#   CUT_OFFSET   titik potong antar-live (detik, boleh desimal), opsional.
+#   START_OFFSET / STREAM_SECONDS  override offset/durasi, opsional
+#                (menimpa mapping CUT_OFFSET; pakai hanya untuk uji).
 set -euo pipefail
 set +x
 
@@ -56,20 +63,33 @@ EXPECTED_SIZE="${EXPECTED_SIZE:-2943518048}"
 SEGMENT="${SEGMENT:-0}"
 LIVE_PART="${LIVE_PART:-}"
 DRY_RUN="${DRY_RUN:-0}"
+CUT_OFFSET="${CUT_OFFSET:-43200}"
+# CUT_OFFSET boleh desimal (tengah jeda), jadi hitung pakai awk, bukan $(( )).
+is_number() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]]; }
+fmt_num() { awk -v v="$1" 'BEGIN { s = sprintf("%.3f", v); sub(/\.?0+$/, "", s); print s }'; }
+add_num() { fmt_num "$(awk -v a="$1" -v b="$2" 'BEGIN { printf "%.3f", a + b }')"; }
+sub_num() { fmt_num "$(awk -v a="$1" -v b="$2" 'BEGIN { printf "%.3f", a - b }')"; }
 # offset & durasi konten per segmen (overlap 600 dtk di tiap handover)
 if [ -n "$LIVE_PART" ]; then
+  if ! is_number "$CUT_OFFSET" || ! awk -v c="$CUT_OFFSET" 'BEGIN { exit !(c >= 39600 && c <= 46800) }'; then
+    echo "CUT_OFFSET harus angka 39600..46800 (jeda terdekat 12 jam ±1 jam), dapat: $CUT_OFFSET" >&2
+    exit 1
+  fi
+  CUT_OFFSET="$(fmt_num "$CUT_OFFSET")"
   case "$LIVE_PART" in
-    1) PART_BASE=0 ;;
-    2) PART_BASE=43200 ;;
+    1) PART_BASE=0;            PART_END="$CUT_OFFSET" ;;
+    2) PART_BASE="$CUT_OFFSET"; PART_END=86400 ;;
     *) echo "LIVE_PART harus 1 atau 2" >&2; exit 1 ;;
   esac
   case "$SEGMENT" in
     0) REL_OFFSET=0;     DEF_SECONDS=18000 ;;
     1) REL_OFFSET=17400; DEF_SECONDS=18600 ;;
-    2) REL_OFFSET=35400; DEF_SECONDS=7800 ;;
+    # segmen terakhir: berakhir tepat di PART_END (Bagian 1: CUT_OFFSET,
+    # Bagian 2: 86400), berapa pun CUT_OFFSET hasil cari jeda.
+    2) REL_OFFSET=35400; DEF_SECONDS="$(sub_num "$PART_END" "$(add_num "$PART_BASE" 35400)")" ;;
     *) echo "SEGMENT harus 0..2 untuk mode 2 live" >&2; exit 1 ;;
   esac
-  DEF_OFFSET=$(( PART_BASE + REL_OFFSET ))
+  DEF_OFFSET="$(add_num "$PART_BASE" "$REL_OFFSET")"
 else
   case "$SEGMENT" in
     0) DEF_OFFSET=0;     DEF_SECONDS=18000 ;;
@@ -83,6 +103,16 @@ fi
 START_OFFSET="${START_OFFSET:-$DEF_OFFSET}"
 STREAM_SECONDS="${STREAM_SECONDS:-$DEF_SECONDS}"
 WAIT_UNTIL="${WAIT_UNTIL:-0}"
+if ! is_number "$START_OFFSET" || ! is_number "$STREAM_SECONDS"; then
+  echo "START_OFFSET/STREAM_SECONDS harus angka (boleh desimal): $START_OFFSET/$STREAM_SECONDS" >&2
+  exit 1
+fi
+START_OFFSET="$(fmt_num "$START_OFFSET")"
+STREAM_SECONDS="$(fmt_num "$STREAM_SECONDS")"
+if ! [[ "$WAIT_UNTIL" =~ ^[0-9]+$ ]]; then
+  echo "WAIT_UNTIL harus epoch detik bilangan bulat: $WAIT_UNTIL" >&2
+  exit 1
+fi
 PREFLIGHT="${PREFLIGHT:-0}"
 WORK_DIR="${WORK_DIR:-work-live-sholawat}"
 SRC="$WORK_DIR/sholawat-24-jam.mp4"
@@ -98,10 +128,10 @@ if [ "$PREFLIGHT" != "1" ] && [ "$DRY_RUN" != "1" ] && [ -z "${YT_STREAM_KEY:-}"
   echo "YT_STREAM_KEY kosong: pasang secret di repo, jangan tulis key di script" >&2
   exit 1
 fi
-log "Cek awal OK: live_part=${LIVE_PART:-lama} segmen $SEGMENT, offset ${START_OFFSET} dtk, stream ${STREAM_SECONDS} dtk, preflight=$PREFLIGHT"
+log "Cek awal OK: live_part=${LIVE_PART:-lama} segmen $SEGMENT, cut_offset=${CUT_OFFSET} dtk, offset ${START_OFFSET} dtk, stream ${STREAM_SECONDS} dtk, preflight=$PREFLIGHT"
 if [ "$DRY_RUN" = "1" ]; then
   if [ $(( SEGMENT % 2 )) -eq 0 ]; then DRY_INGEST=primary; else DRY_INGEST=backup; fi
-  log "DRY_RUN live_part=${LIVE_PART:-lama} segment=$SEGMENT ingest=$DRY_INGEST offset=$START_OFFSET seconds=$STREAM_SECONDS end=$(( START_OFFSET + STREAM_SECONDS ))"
+  log "DRY_RUN live_part=${LIVE_PART:-lama} segment=$SEGMENT ingest=$DRY_INGEST cut_offset=$CUT_OFFSET offset=$START_OFFSET seconds=$STREAM_SECONDS end=$(add_num "$START_OFFSET" "$STREAM_SECONDS")"
   exit 0
 fi
 
