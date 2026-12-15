@@ -17,6 +17,11 @@ on:
         required: true
         type: choice
         options: ["0", "1", "2"]
+      cut_offset:
+        description: "Titik potong antar-live detik (jeda terdekat 12 jam), sama di 6 job"
+        required: false
+        default: "43200"
+        type: string
       wait_until:
         description: "Epoch detik mulai stream (sinkron overlap), 0 = langsung"
         required: false
@@ -70,6 +75,7 @@ jobs:
         env:
           LIVE_PART: ${{ inputs.live_part }}
           SEGMENT: ${{ inputs.segment }}
+          CUT_OFFSET: ${{ inputs.cut_offset }}
           WAIT_UNTIL: ${{ inputs.wait_until }}
           PREFLIGHT: ${{ inputs.preflight }}
           YT_STREAM_KEY: ${{ inputs.live_part == '2' && secrets.YT_STREAM_KEY_2 || secrets.YT_STREAM_KEY_1 }}
