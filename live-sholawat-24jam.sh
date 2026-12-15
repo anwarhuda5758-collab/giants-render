@@ -2,9 +2,17 @@
 # live-sholawat-24jam.sh — Live sholawat 24 jam ke YouTube (akun aanhuda99)
 # via GitHub Actions Pro, sambung bergantian per segmen.
 #
-# Batas job GitHub Actions hosted = 6 jam, jadi 24 jam dipecah 4 segmen
-# x 5,5 jam (SEGMENT=0,1,2,3). Tiap segmen: unduh file, lompat ke offset
-# segmen, stream RTMP ke YouTube dengan stream key yang sama.
+# Batas job GitHub Actions hosted = 6 jam, jadi 24 jam dipecah 5 job
+# dengan handover tiap 5 jam dan OVERLAP 10 menit supaya seamless:
+# job berikutnya mulai stream 10 menit SEBELUM job lama berhenti, ke
+# ingest satunya (primary/backup bergantian, key sama, setting identik),
+# lalu YouTube failover ke feed yang masih jalan saat job lama berhenti.
+# Jadwal konten: seg0 primary 0:00-5:00, seg1 backup 4:50-10:00,
+# seg2 primary 9:50-15:00, seg3 backup 14:50-20:00, seg4 primary 19:50-24:00.
+# Dispatch tiap job 40 menit sebelum stream-nya mulai (unduh 2,9 GB);
+# total umur job maks 40m + 5j10m = 5j50m, di bawah batas 6 jam.
+# WAIT_UNTIL (epoch detik) menyinkronkan mulai stream ke jam dinding
+# supaya offset konten kedua feed yang overlap persis sama.
 #
 # STREAM KEY: hanya dari env YT_STREAM_KEY (GitHub Actions secret).
 # Tidak pernah ditulis di file ini, tidak di-echo, tidak masuk log.
@@ -19,8 +27,9 @@
 #
 # Mode:
 #   PREFLIGHT=1  hanya cek unduhan + probe, tidak live.
-#   SEGMENT=n    segmen ke-n (0..3), default 0.
-#   SEGMENT_SECONDS  durasi per segmen, default 19800 (5,5 jam).
+#   SEGMENT=n    segmen ke-n (0..4), default 0.
+#   WAIT_UNTIL   epoch detik mulai stream (sinkron overlap), opsional.
+#   START_OFFSET / STREAM_SECONDS  override offset/durasi, opsional.
 set -euo pipefail
 set +x
 
@@ -28,7 +37,18 @@ DRIVE_ID="${DRIVE_ID:-1lXVU6e19nO-3r0jAAvjLgs308qs4kt-T}"
 SOURCE_URL="${SOURCE_URL:-https://drive.usercontent.google.com/download?id=${DRIVE_ID}&export=download&confirm=t}"
 EXPECTED_SIZE="${EXPECTED_SIZE:-2943518048}"
 SEGMENT="${SEGMENT:-0}"
-SEGMENT_SECONDS="${SEGMENT_SECONDS:-19800}"
+# offset & durasi konten per segmen (overlap 600 dtk di tiap handover)
+case "${SEGMENT:-0}" in
+  0) DEF_OFFSET=0;     DEF_SECONDS=18000 ;;
+  1) DEF_OFFSET=17400; DEF_SECONDS=18600 ;;
+  2) DEF_OFFSET=35400; DEF_SECONDS=18600 ;;
+  3) DEF_OFFSET=53400; DEF_SECONDS=18600 ;;
+  4) DEF_OFFSET=71400; DEF_SECONDS=15000 ;;
+  *) DEF_OFFSET=0;     DEF_SECONDS=18000 ;;
+esac
+START_OFFSET="${START_OFFSET:-$DEF_OFFSET}"
+STREAM_SECONDS="${STREAM_SECONDS:-$DEF_SECONDS}"
+WAIT_UNTIL="${WAIT_UNTIL:-0}"
 PREFLIGHT="${PREFLIGHT:-0}"
 WORK_DIR="${WORK_DIR:-work-live-sholawat}"
 SRC="$WORK_DIR/sholawat-24-jam.mp4"
@@ -40,12 +60,12 @@ bash -n "$0" || { echo "sintaks script rusak" >&2; exit 1; }
 for cmd in ffmpeg ffprobe curl python3; do
   command -v "$cmd" >/dev/null || { echo "$cmd tidak ada di runner" >&2; exit 1; }
 done
-case "$SEGMENT" in 0|1|2|3) ;; *) echo "SEGMENT harus 0..3" >&2; exit 1;; esac
+case "$SEGMENT" in 0|1|2|3|4) ;; *) echo "SEGMENT harus 0..4" >&2; exit 1;; esac
 if [ "$PREFLIGHT" != "1" ] && [ -z "${YT_STREAM_KEY:-}" ]; then
   echo "YT_STREAM_KEY kosong: pasang secret di repo, jangan tulis key di script" >&2
   exit 1
 fi
-log "Cek awal OK: segmen $SEGMENT, ${SEGMENT_SECONDS} dtk, preflight=$PREFLIGHT"
+log "Cek awal OK: segmen $SEGMENT, offset ${START_OFFSET} dtk, stream ${STREAM_SECONDS} dtk, preflight=$PREFLIGHT"
 
 # --- 2. Unduh sumber + pastikan bukan halaman login ---------------------------
 if [ ! -s "$SRC" ]; then
@@ -83,25 +103,32 @@ if [ "$PREFLIGHT" = "1" ]; then
   exit 0
 fi
 
-# --- 4. Stream segmen ini ------------------------------------------------------
-OFFSET=$(( SEGMENT * SEGMENT_SECONDS ))
-log "Live segmen $SEGMENT mulai offset ${OFFSET} dtk selama ${SEGMENT_SECONDS} dtk"
+# --- 4. Stream segmen ini (overlap handover primary/backup) -------------------
+# Ingest bergantian: segmen genap primary, ganjil backup. Key sama.
+if [ $(( SEGMENT % 2 )) -eq 0 ]; then INGEST="primary"; else INGEST="backup"; fi
+log "Live segmen $SEGMENT ingest=$INGEST offset ${START_OFFSET} dtk selama ${STREAM_SECONDS} dtk"
 # URL RTMP dibangun di variabel, tidak pernah di-echo / di-log.
-RTMP_URL="rtmp://a.rtmp.youtube.com/live2/${YT_STREAM_KEY}"
-
-# Copy codec kalau sudah H.264+AAC (hemat CPU runner), selain itu transcode 720p.
-if echo "$VCODEC" | grep -q '^h264' && [ "$ACODEC" = "aac" ]; then
-  log "Codec cocok: stream copy"
-  exec ffmpeg -hide_banner -loglevel warning -nostdin \
-    -re -ss "$OFFSET" -i "$SRC" -t "$SEGMENT_SECONDS" \
-    -c copy -f flv "$RTMP_URL"
+if [ "$INGEST" = "primary" ]; then
+  RTMP_URL="rtmp://a.rtmp.youtube.com/live2/${YT_STREAM_KEY}"
 else
-  log "Codec tidak cocok: transcode H.264 720p + AAC"
-  exec ffmpeg -hide_banner -loglevel warning -nostdin \
-    -re -ss "$OFFSET" -i "$SRC" -t "$SEGMENT_SECONDS" \
-    -vf "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=30" \
-    -c:v libx264 -preset veryfast -b:v 2500k -maxrate 2500k -bufsize 5000k \
-    -g 60 -keyint_min 60 -sc_threshold 0 \
-    -c:a aac -b:a 160k -ar 44100 \
-    -f flv "$RTMP_URL"
+  RTMP_URL="rtmp://b.rtmp.youtube.com/live2/${YT_STREAM_KEY}?backup=1"
 fi
+
+# Sinkron jam dinding: tunggu sampai WAIT_UNTIL supaya feed overlap
+# mulai di offset konten yang persis sama dengan feed yang sedang jalan.
+NOW="$(date +%s)"
+if [ "$WAIT_UNTIL" -gt "$NOW" ]; then
+  log "Menunggu $(( WAIT_UNTIL - NOW )) dtk sampai jadwal mulai stream..."
+  sleep $(( WAIT_UNTIL - NOW ))
+fi
+
+# Setting WAJIB identik di semua segmen (syarat failover primary/backup
+# YouTube): transcode tetap 720p30, bitrate/keyframe/audio sama persis,
+# bukan stream copy yang bisa beda antar segmen.
+exec ffmpeg -hide_banner -loglevel warning -nostdin \
+  -re -ss "$START_OFFSET" -i "$SRC" -t "$STREAM_SECONDS" \
+  -vf "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=30" \
+  -c:v libx264 -preset veryfast -b:v 2500k -maxrate 2500k -bufsize 5000k \
+  -g 60 -keyint_min 60 -sc_threshold 0 \
+  -c:a aac -b:a 160k -ar 44100 -ac 2 \
+  -f flv "$RTMP_URL"
