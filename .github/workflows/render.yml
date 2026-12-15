@@ -9,22 +9,40 @@ on:
         default: "render.sh"
         type: string
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: render-${{ inputs.script }}
+  cancel-in-progress: false
 
 jobs:
   render:
-    runs-on: ubuntu-latest
+    name: Render Video
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
+    permissions:
+      contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Cache apt packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/apt-cache
+          key: apt-ffmpeg-${{ runner.os }}-v1
+          restore-keys: |
+            apt-ffmpeg-${{ runner.os }}-
 
       - name: Install ffmpeg
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          ffmpeg -version
+          set -euo pipefail
+          mkdir -p ~/apt-cache/partial
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq -o Dir::Cache::Archives="$HOME/apt-cache" ffmpeg
+          ffmpeg -version | head -1
 
       - name: Run render script
         env:
@@ -32,27 +50,25 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          if [ -f "$SCRIPT" ]; then
-            case "$SCRIPT" in
-              *.py) python3 "$SCRIPT" ;;
-              *) bash "$SCRIPT" ;;
-            esac
-          elif [ -f render.py ]; then
-            python3 render.py
-          elif [ -f render.sh ]; then
-            bash render.sh
-          else
-            echo "::error::Render script not found. Upload the render package (e.g. render.sh or render.py) to this repo first, then run this workflow again."
+          if [ ! -f "$SCRIPT" ]; then
+            echo "::error::Render script not found: $SCRIPT"
             exit 1
           fi
+          case "$SCRIPT" in
+            *.py) python3 "$SCRIPT" ;;
+            *.sh) bash "$SCRIPT" ;;
+            *)
+              echo "::error::Unsupported render script type: $SCRIPT"
+              exit 1
+              ;;
+          esac
 
       - name: Upload MP4 artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: render-output
-          path: |
-            output/**/*.mp4
-            *.mp4
+          path: output/**/*.mp4
           if-no-files-found: warn
           retention-days: 7
+          compression-level: 0
