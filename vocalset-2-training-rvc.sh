@@ -88,6 +88,10 @@ if [ ! -d rvc/.git ]; then
 fi
 cd rvc
 [ "$(git rev-parse HEAD)" = "$RVC_COMMIT" ] || { echo "Commit RVC tidak cocok, berhenti."; exit 1; }
+# Skrip training upstream mengimpor package infer.* dari root repo RVC;
+# Python hanya memasukkan folder skrip (train/) ke sys.path, jadi root repo
+# wajib ada di PYTHONPATH untuk semua pemanggilan python berikutnya.
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 
 # Requirements CPU, tapi index diganti ke sumber resmi (bukan mirror upstream).
 grep -vE '^--(extra-)?index-url' requirments_cpu_py312.txt > /tmp/req-cpu.txt
@@ -165,6 +169,7 @@ ls dataset | wc -l
 
 # ---- 5. Preprocess + ekstraksi F0 + fitur HuBERT (semua CPU) -----------------
 cd "$WORK/rvc"
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 mkdir -p "logs/$EXP_NAME"
 python train/preprocess.py "$WORK/dataset" 40000 "$NPROC" \
   "$PWD/logs/$EXP_NAME" False 3.0
