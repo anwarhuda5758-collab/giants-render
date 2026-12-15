@@ -6,7 +6,11 @@
 # file MP4. Ekstrak MP3 asli: unzip output/cover-negoro-angin-tsukuyomi.mp4
 set -euo pipefail
 bash tsukuyomi-2-demucs.sh
-MODEL_URL="https://tyc.rei-yumesaki.net/files/voice/tyc-rvc.zip" bash tsukuyomi-3-inferensi.sh
+# Artikulasi jelas: protect maks aman 0.5, index-rate 0.8, echo tipis 0.04.
+# Pitch control: F0_UP_KEY=0 (wanita->wanita, nada asli dipertahankan) + RMVPE.
+MODEL_URL="https://tyc.rei-yumesaki.net/files/voice/tyc-rvc.zip" \
+  F0_UP_KEY=0 F0_METHOD=rmvpe PROTECT=0.5 INDEX_RATE=0.8 ECHO_DECAY=0.04 \
+  bash tsukuyomi-3-inferensi.sh
 
 MP3="output/cover-negoro-angin-tsukuyomi.mp3"
 MP4="output/cover-negoro-angin-tsukuyomi.mp4"

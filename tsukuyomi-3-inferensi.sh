@@ -50,11 +50,11 @@
 #                                         autodetect output/*-instrumental.mp3)
 #   OUTPUT_FILE=output/cover-negoro-angin-tsukuyomi.mp3
 #   F0_UP_KEY=0        transpose semitone: wanita->wanita 0; pria->wanita +12
-#   INDEX_RATE=0.66    0..1 (0 = tanpa index)   PROTECT=0.33
+#   INDEX_RATE=0.8     0..1 (0 = tanpa index)   PROTECT=0.5 (maks aman, jaga konsonan/artikulasi)
 #   F0_METHOD=rmvpe    rmvpe (bagus, lambat CPU) | pm (cepat) | harvest
 #   CHUNK_SEC=30       potong vokal per 30 dtk utk inferensi CPU (0=sekali jalan)
 #   TARGET_LUFS=-14    TRUE_PEAK=-1.5    BITRATE=320k
-#   VOCAL_GAIN_DB=2    INST_GAIN_DB=-1.5  VOCAL_ECHO=1   (diteruskan ke mastering)
+#   VOCAL_GAIN_DB=2    INST_GAIN_DB=-1.5  VOCAL_ECHO=1  ECHO_DECAY=0.04 (echo tipis, artikulasi jelas)
 #   EXPECTED_DURATION_SEC=   isi (mis. 252) utk QC durasi ketat; kosong =
 #                            bandingkan dgn durasi stem terpanjang
 #   WORK_DIR=work-tsukuyomi-3   SKIP_APT=0   MASTERING_SCRIPT=path/manual-cover-3...
@@ -73,8 +73,8 @@ INST_IN="${INST_IN:-output/instrumental.wav}"
 OUTPUT_FILE="${OUTPUT_FILE:-output/cover-negoro-angin-tsukuyomi.mp3}"
 WORK_DIR="${WORK_DIR:-work-tsukuyomi-3}"
 F0_UP_KEY="${F0_UP_KEY:-0}"
-INDEX_RATE="${INDEX_RATE:-0.66}"
-PROTECT="${PROTECT:-0.33}"
+INDEX_RATE="${INDEX_RATE:-0.8}"
+PROTECT="${PROTECT:-0.5}"
 F0_METHOD="${F0_METHOD:-rmvpe}"
 FILTER_RADIUS="${FILTER_RADIUS:-3}"
 RMS_MIX_RATE="${RMS_MIX_RATE:-0.25}"
@@ -327,10 +327,10 @@ mastering_fallback() {
   local vocal="$1" inst="$2" out="$3"
   local vocal_chain="aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
   vocal_chain+=",highpass=f=80:poles=2,equalizer=f=250:t=q:w=1.0:g=-2"
-  vocal_chain+=",equalizer=f=3500:t=q:w=1.0:g=2,equalizer=f=6500:t=q:w=1.5:g=-1.5"
+  vocal_chain+=",equalizer=f=3500:t=q:w=1.0:g=3,equalizer=f=6500:t=q:w=1.5:g=-1.5"
   vocal_chain+=",equalizer=f=12000:t=o:w=1:g=1"
   vocal_chain+=",acompressor=threshold=-18dB:ratio=3:attack=10:release=150"
-  [ "${VOCAL_ECHO:-1}" = "1" ] && vocal_chain+=",aecho=0.8:0.75:55:0.10"
+  [ "${VOCAL_ECHO:-1}" = "1" ] && vocal_chain+=",aecho=0.8:0.6:40:${ECHO_DECAY:-0.04}"
   vocal_chain+=",volume=${VOCAL_GAIN_DB:-2}dB"
   local inst_chain="aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
   inst_chain+=",highpass=f=30:poles=2,equalizer=f=300:t=q:w=1.0:g=-1.5"
@@ -371,7 +371,7 @@ PY
 }
 
 log "Langkah 5/5 campur + mastering -> $OUTPUT_FILE (loudnorm ${TARGET_LUFS} LUFS, TP ${TRUE_PEAK})"
-export TARGET_LUFS TRUE_PEAK BITRATE
+export TARGET_LUFS TRUE_PEAK BITRATE ECHO_DECAY="${ECHO_DECAY:-0.04}"
 export TITLE="${TITLE:-Negoro Angin (Cover Tsukuyomi-chan)}" ARTIST="${ARTIST:-}"
 if [ -n "$MASTERING" ]; then
   log "Mastering via $MASTERING"
