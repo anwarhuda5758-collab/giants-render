@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Satu lagu dari batch 12: pulung (pitch +3, mastering -14 LUFS).
+set -euo pipefail
+ONLY=pulung exec bash "$(dirname "$0")/mastering-pitch-12.sh"
