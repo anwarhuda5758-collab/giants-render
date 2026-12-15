@@ -210,16 +210,16 @@ if os.environ.get("STILL"):
 # Kretek jarang-jarang super lembut (gate ketat), angin salju asli Takkyi 546869 CC0 sedikit super
 # lembut DI BAWAH kretek, desis dibuang (lowpass + EQ tinggi turun).
 CHAIN = (("[0:a]volume=0.80,lowpass=f=6800,equalizer=f=250:t=q:w=0.8:g=1[a0];"
-         "[1:a]volume=0.032,agate=threshold=0.18:ratio=8:attack=15:release=650,"
+         "[1:a]volume=0.016,agate=threshold=0.18:ratio=8:attack=15:release=650,"
          "lowpass=f=5200,equalizer=f=4200:t=q:w=1:g=-5[a1];"
          "[2:a]volume=1.6,highpass=f=180,lowpass=f=900,"
          "equalizer=f=380:t=q:w=0.9:g=2[a2];"
          "[a0][a1][a2]amix=inputs=3:normalize=0,"
          "highpass=f=65,afftdn=nr=8:nf=-50,lowshelf=f=180:g=1.2,"
-         "equalizer=f=3000:t=q:w=1:g=-2.5,equalizer=f=5200:t=q:w=1.2:g=-6,"
-         "highshelf=f=7200:g=-9,lowpass=f=7800,"
-         "acompressor=threshold=-30dB:ratio=2:attack=40:release=1000,"
-         "alimiter=limit=0.4:level=false:attack=8:release=220"))
+         "equalizer=f=3000:t=q:w=1:g=-2.5,equalizer=f=5200:t=q:w=1.2:g=-2,"
+         "highshelf=f=7200:g=-3,lowpass=f=10000,"
+         "acompressor=threshold=-24dB:ratio=4:attack=5:release=1000,"
+         "alimiter=limit=0.25:level=false:attack=8:release=220"))
 AUDIO_IN = ["-stream_loop", "-1", "-ss", "6", "-t", "62", "-i", "suara-api-utama.mp3",
             "-stream_loop", "-1", "-ss", "13", "-t", "62", "-i", "suara-kretek.mp3",
             "-stream_loop", "-1", "-ss", "47", "-t", "62", "-i", "suara-angin-salju.mp3"]
@@ -237,7 +237,7 @@ ln = (f"loudnorm=I=-23:TP=-5.5:LRA=5:measured_I={meas['input_i']}"
       f":measured_thresh={meas['input_thresh']}:offset={meas['target_offset']}:linear=true")
 subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"] + AUDIO_IN +
                ["-filter_complex",
-                CHAIN + f",{ln},alimiter=limit=0.5:level=false:attack=5:release=150,"
+                CHAIN + f",{ln},alimiter=limit=0.25:level=false:attack=5:release=150,"
                         "aresample=48000,atrim=0:60,afade=t=in:d=0.3,afade=t=out:st=59.7:d=0.3[a]",
                 "-map", "[a]", "-c:a", "aac", "-b:a", "192k", "suara-hari4.m4a"], check=True)
 
