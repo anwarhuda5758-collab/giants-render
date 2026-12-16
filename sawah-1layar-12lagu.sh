@@ -2,10 +2,10 @@
 # sawah-1layar-12lagu.sh — footage baru SATU layar penuh 16:9 (1280x720, scale increase+crop, tanpa terbelah/mirror/kotak/blur) loop 497s, 12 lagu mastering pitch+3 gabungan 58:37, visualizer showcqt emas TERBARU penuh lebar 1280 transparan tanpa band hitam, logo bulat subscribe kecil BERPUTAR pelan di tengah + SUBSCRIBE/lonceng emas di bawahnya. Encode ringan crf26 veryfast maxrate2600k fps24 audio192k. BATAS KERAS -t 3517 -frames:v 84408.
 set -euo pipefail
 OUTPUT_DIR="${OUTPUT_DIR:-output}"; WORK_DIR="${WORK_DIR:-work-sawah-1layar}"
-SRC="$WORK_DIR/footage-baru-sawah.mp4"; AUDIO="$WORK_DIR/full-album-12-lagu.mp3"
+SRC="$WORK_DIR/footage-baru-sawah.mp4"; AUDIO="$WORK_DIR/full-album-12-lagu.m4a"
 OUT="$OUTPUT_DIR/sawah-1layar-12lagu.mp4"; CONTOH="$OUTPUT_DIR/sawah-1layar-12lagu-contoh.mp4"
 FOOTAGE_ID="1KJJpbB48TCirwsW8go6YM-iQMBUNclom"; FOOTAGE_SIZE=292282716
-AUDIO_SIZE=140717805; AUDIO_SHA256="21ef4fa91c24815276b353fc70066a1047c95bb4230f76c05b65992d5d90e141" # Drive quota exceeded 2040B, audio dipecah 3 bagian hosting muse.ai s/d 18 Des 2026
+AUDIO_SIZE=72430017; AUDIO_SHA256="01545950c2173bbcb6540c033aca25b2dedf01fcc5520caeae32fc35e6f6d6a8" # AAC160k dari MP3 mastering pitch+3; unduh penuh Drive kena quota HTML 2040B (bukan MP3), hosting bagian muse.ai 403
 mkdir -p "$OUTPUT_DIR" "$WORK_DIR"
 log() { echo "[sawah-1layar] $*"; }
 bash -n "$0" || { echo "sintaks rusak" >&2; exit 1; }
@@ -14,7 +14,7 @@ FILTERS="$(ffmpeg -hide_banner -filters 2>/dev/null)"
 for f in scale crop fps setsar rotate format overlay colorkey colorchannelmixer asplit volume highpass bass treble showcqt; do grep -qw "$f" <<<"$FILTERS" || { echo "filter $f tidak tersedia" >&2; exit 1; }; done
 ENCODERS="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
 for e in libx264 aac; do grep -qw "$e" <<<"$ENCODERS" || { echo "encoder $e tidak tersedia" >&2; exit 1; }; done
-ffmpeg -version | head -1
+ffmpeg -version | awk "NR==1"
 log "Cek awal OK: 1 layar penuh 16:9 + showcqt emas penuh lebar + logo berputar, batas keras 3517s"
 dl() { # file id size label
   if [ ! -s "$1" ] || [ "$(stat -c%s "$1")" != "$3" ]; then
@@ -27,18 +27,26 @@ dl() { # file id size label
 dl "$SRC" "$FOOTAGE_ID" "$FOOTAGE_SIZE" "footage-baru-sawah.mp4"
 MAGIC="$(head -c 12 "$SRC" | tail -c 8)"; case "$MAGIC" in *ftyp*) ;; *) echo "ERROR footage bukan MP4: $MAGIC" >&2; exit 1;; esac
 if [ ! -s "$AUDIO" ] || [ "$(stat -c%s "$AUDIO")" != "$AUDIO_SIZE" ]; then
-  log "Unduh audio 12 lagu 3 bagian..."
-  curl -sL --fail --retry 3 --retry-delay 5 -o "$WORK_DIR/audio.part00" "https://muse.ai/files/1528776000309971/29499946672980798/3lrhcw8vaeyw23h6mj6x1zrg/audio.part00" || { echo "ERROR unduh audio.part00" >&2; exit 1; }
-  curl -sL --fail --retry 3 --retry-delay 5 -o "$WORK_DIR/audio.part01" "https://muse.ai/files/1528776000309971/4834225816808705/ic5u4ty3ym691q6w04ciqn76/audio.part01" || { echo "ERROR unduh audio.part01" >&2; exit 1; }
-  curl -sL --fail --retry 3 --retry-delay 5 -o "$WORK_DIR/audio.part02" "https://muse.ai/files/1528776000309971/1188836330285644/fdv4rtfbqoq6oeyezrjzrxpn/audio.part02" || { echo "ERROR unduh audio.part02" >&2; exit 1; }
-  [ "$(stat -c%s "$WORK_DIR/audio.part00")" = "70000000" ] || { echo "ERROR ukuran audio.part00: $(stat -c%s "$WORK_DIR/audio.part00")" >&2; exit 1; }
-  [ "$(stat -c%s "$WORK_DIR/audio.part01")" = "70000000" ] || { echo "ERROR ukuran audio.part01: $(stat -c%s "$WORK_DIR/audio.part01")" >&2; exit 1; }
-  [ "$(stat -c%s "$WORK_DIR/audio.part02")" = "717805" ] || { echo "ERROR ukuran audio.part02: $(stat -c%s "$WORK_DIR/audio.part02")" >&2; exit 1; }
-  cat "$WORK_DIR/audio.part00" "$WORK_DIR/audio.part01" "$WORK_DIR/audio.part02" > "$AUDIO"
+  # Unduh penuh Drive kena quota (halaman HTML 2040B, bukan MP3) dan hosting bagian muse.ai 403,
+  # jadi unduh per potongan Range 4MiB (206 terverifikasi) lalu gabung; sha256 di bawah membuktikan utuh.
+  log "Unduh audio 12 lagu per potongan Range dari Drive..."
+  AUDIO_ID="1cX7SfclTpN6lkyd7ebGtNcfOcpVqm3vs"; CHUNK=4194304; : > "$AUDIO.tmp"
+  start=0
+  while [ "$start" -lt "$AUDIO_SIZE" ]; do
+    end=$((start + CHUNK - 1)); [ "$end" -ge "$AUDIO_SIZE" ] && end=$((AUDIO_SIZE - 1))
+    want=$((end - start + 1)); ok=0
+    for try in 1 2 3 4 5; do
+      if curl -sL --fail -r "$start-$end" -o "$WORK_DIR/audio.chunk" "https://drive.usercontent.google.com/download?id=$AUDIO_ID&export=download&confirm=t" && [ "$(stat -c%s "$WORK_DIR/audio.chunk")" = "$want" ]; then ok=1; break; fi
+      log "Potongan $start-$end gagal (percobaan $try), ulang..."; sleep $((try * 10))
+    done
+    [ "$ok" = "1" ] || { echo "ERROR unduh potongan audio $start-$end" >&2; exit 1; }
+    cat "$WORK_DIR/audio.chunk" >> "$AUDIO.tmp"; start=$((end + 1))
+  done
+  mv "$AUDIO.tmp" "$AUDIO"
 fi
 [ "$(stat -c%s "$AUDIO")" = "$AUDIO_SIZE" ] || { echo "ERROR ukuran audio tidak cocok: $(stat -c%s "$AUDIO") != $AUDIO_SIZE" >&2; exit 1; }
 echo "$AUDIO_SHA256  $AUDIO" | sha256sum -c - || { echo "ERROR sha256 audio tidak cocok" >&2; exit 1; }
-log "full-album-12-lagu.mp3 OK: $AUDIO_SIZE byte sha256 cocok"
+log "full-album-12-lagu.m4a OK: $AUDIO_SIZE byte sha256 cocok"
 dur() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1"; }
 VDUR="$(dur "$SRC")"; ADUR="$(dur "$AUDIO")"
 log "Footage ${VDUR}s (di-loop), audio 12 lagu ${ADUR}s"
@@ -120,7 +128,7 @@ log "Render contoh 6 detik..."
 render "$CONTOH" -t 6
 CW="$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$CONTOH")"
 CH="$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$CONTOH")"
-CA="$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$CONTOH" | head -1 || true)"
+CA="$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$CONTOH" | awk "NR==1" || true)"
 [ "$CW" = "1280" ] && [ "$CH" = "720" ] || { echo "ERROR contoh bukan 1280x720: ${CW}x${CH}" >&2; exit 1; }
 [ -n "$CA" ] || { echo "ERROR contoh tidak ada audio" >&2; exit 1; }
 log "Contoh OK: 1280x720 1 layar penuh + visualizer penuh lebar + logo berputar, audio ada"
@@ -131,7 +139,7 @@ render "$OUT" -t 3517 -frames:v 84408
 OW="$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$OUT")"
 OH="$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$OUT")"
 ODUR="$(dur "$OUT")"
-OA="$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$OUT" | head -1 || true)"
+OA="$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$OUT" | awk "NR==1" || true)"
 [ "$OW" = "1280" ] && [ "$OH" = "720" ] || { echo "ERROR hasil bukan 1280x720: ${OW}x${OH}" >&2; exit 1; }
 [ -n "$OA" ] || { echo "ERROR hasil tidak ada audio" >&2; exit 1; }
 python3 -c "
