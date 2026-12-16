@@ -4,7 +4,7 @@ set -euo pipefail
 OUTPUT_DIR="${OUTPUT_DIR:-output}"; WORK_DIR="${WORK_DIR:-work-sawah-1layar}"
 SRC="$WORK_DIR/footage-baru-sawah.mp4"; AUDIO="$WORK_DIR/full-album-12-lagu.m4a"
 OUT="$OUTPUT_DIR/sawah-1layar-12lagu.mp4"; CONTOH="$OUTPUT_DIR/sawah-1layar-12lagu-contoh.mp4"
-FOOTAGE_ID="1KJJpbB48TCirwsW8go6YM-iQMBUNclom"; FOOTAGE_SIZE=292282716
+FOOTAGE_ID="1MNT5Wza09l56ZE2TmcyeQbuY5eENdibD"; FOOTAGE_SIZE=292282716; FOOTAGE_SHA256="3decdeac3c9aac0e8fdf6ad99f9cd6e490f907b51b546e0cd196d0576c8d7799" # salinan segar footage-sawah-render84.mp4; file lama 1KJJ... kena quota Drive HTML 2040B walau Range
 AUDIO_SIZE=72430017; AUDIO_SHA256="01545950c2173bbcb6540c033aca25b2dedf01fcc5520caeae32fc35e6f6d6a8" # AAC160k dari MP3 mastering pitch+3; unduh penuh Drive kena quota HTML 2040B (bukan MP3), hosting bagian muse.ai 403
 mkdir -p "$OUTPUT_DIR" "$WORK_DIR"
 log() { echo "[sawah-1layar] $*"; }
@@ -24,7 +24,27 @@ dl() { # file id size label
   [ "$(stat -c%s "$1")" = "$3" ] || { echo "ERROR ukuran $4 tidak cocok: $(stat -c%s "$1") != $3" >&2; exit 1; }
   log "$4 OK: $3 byte"
 }
-dl "$SRC" "$FOOTAGE_ID" "$FOOTAGE_SIZE" "footage-baru-sawah.mp4"
+dl_range() { # file id size sha256 label — unduh per potongan Range 4MiB, gabung, buktikan sha256
+  if [ -s "$1" ] && [ "$(stat -c%s "$1")" = "$3" ] && echo "$4  $1" | sha256sum -c - >/dev/null 2>&1; then log "$5 sudah ada, sha256 cocok"; return 0; fi
+  log "Unduh $5 per potongan Range dari Drive..."
+  local chunk=4194304 start=0 end want ok try
+  : > "$1.tmp"
+  while [ "$start" -lt "$3" ]; do
+    end=$((start + chunk - 1)); [ "$end" -ge "$3" ] && end=$(($3 - 1))
+    want=$((end - start + 1)); ok=0
+    for try in 1 2 3 4 5; do
+      if curl -sL --fail -r "$start-$end" -o "$WORK_DIR/dl.chunk" "https://drive.usercontent.google.com/download?id=$2&export=download&confirm=t" && [ "$(stat -c%s "$WORK_DIR/dl.chunk")" = "$want" ]; then ok=1; break; fi
+      log "Potongan $5 $start-$end gagal (percobaan $try), ulang..."; sleep $((try * 10))
+    done
+    [ "$ok" = "1" ] || { echo "ERROR unduh potongan $5 $start-$end (quota/izin Drive?)" >&2; exit 1; }
+    cat "$WORK_DIR/dl.chunk" >> "$1.tmp"; start=$((end + 1))
+  done
+  mv "$1.tmp" "$1"
+  [ "$(stat -c%s "$1")" = "$3" ] || { echo "ERROR ukuran $5 tidak cocok: $(stat -c%s "$1") != $3" >&2; exit 1; }
+  echo "$4  $1" | sha256sum -c - || { echo "ERROR sha256 $5 tidak cocok" >&2; exit 1; }
+  log "$5 OK: $3 byte sha256 cocok"
+}
+dl_range "$SRC" "$FOOTAGE_ID" "$FOOTAGE_SIZE" "$FOOTAGE_SHA256" "footage-baru-sawah.mp4"
 MAGIC="$(head -c 12 "$SRC" | tail -c 8)"; case "$MAGIC" in *ftyp*) ;; *) echo "ERROR footage bukan MP4: $MAGIC" >&2; exit 1;; esac
 if [ ! -s "$AUDIO" ] || [ "$(stat -c%s "$AUDIO")" != "$AUDIO_SIZE" ]; then
   # Unduh penuh Drive kena quota (halaman HTML 2040B, bukan MP3) dan hosting bagian muse.ai 403,
