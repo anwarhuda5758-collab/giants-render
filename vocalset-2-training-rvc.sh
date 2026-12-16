@@ -5,16 +5,13 @@
 # CPU saja, TANPA GPU). Target repo: anwarhuda5758-collab/giants-render.
 #
 # CARA PAKAI (di workflow GitHub Actions, JANGAN di mesin utama/VPS):
-#   jobs:
-#     rvc:
-#       runs-on: ubuntu-24.04
-#       timeout-minutes: 350        # batas keras job GitHub = 360 menit
-#       steps:
-#         - uses: actions/checkout@v4
-#         - run: bash vocalset-2-training-rvc.sh
-#         - uses: actions/upload-artifact@v4
-#           if: always()
-#           with: { name: rvc-vocalset, path: output/ }
+#   Workflow Render yang ada (timeout 120 mnt) HANYA meng-upload artifact
+#   output/**/*.mp4. Karena itu skrip ini SELALU membungkus hasil (model .pth,
+#   index, checkpoint G/D, log) sebagai ZIP di ekor output/<exp>-hasil.mp4,
+#   termasuk saat gagal di tengah (trap EXIT) -- pelajaran run #41/#45:
+#   output .pth/.index polos tidak pernah masuk artifact. Ekstrak: unzip file mp4.
+#   TRAIN_TIMEOUT default dipasang muat di timeout workflow 120 mnt; naikkan
+#   hanya bila timeout-minutes workflow juga dinaikkan (perlu ubah workflow).
 #
 # SAFETY-CHECK (15 Des 2026, baca teks saja, tidak menjalankan kode repo):
 #   - RVC-Project/Retrieval-based-Voice-Conversion-WebUI: lisensi MIT
@@ -44,12 +41,12 @@
 set -euo pipefail
 
 # ---- Parameter (bisa dioverride dari env workflow) ---------------------------
-SINGER_ID="${SINGER_ID:-f2}"        # ID penyanyi wanita VocalSet: f1..f9
+SINGER_ID="${SINGER_ID:-f8}"        # f8 mezzo-soprano (pilot yang disetujui); workflow Render tidak punya input env, jadi default ini yang jalan
 EXP_NAME="${EXP_NAME:-vocalset-${SINGER_ID}-wanita}"
 MAX_MINUTES="${MAX_MINUTES:-10}"    # menit audio latih (lebih banyak = lebih lambat/epoch)
 EPOCHS="${EPOCHS:-50}"              # target; hampir pasti terpotong TRAIN_TIMEOUT di CPU
-SAVE_EVERY="${SAVE_EVERY:-5}"
-TRAIN_TIMEOUT="${TRAIN_TIMEOUT:-14400}"  # detik (4 jam) untuk fase training saja
+SAVE_EVERY="${SAVE_EVERY:-2}"       # simpan bobot tiap 2 epoch: CPU lambat, jangan tunggu 5
+TRAIN_TIMEOUT="${TRAIN_TIMEOUT:-4200}"   # 70 mnt: setup+ekstraksi ~25-35 mnt + index/kemas harus muat timeout workflow Render 120 mnt (dulu 4 jam = pasti kena kill workflow)
 F0_METHOD="${F0_METHOD:-rmvpe}"     # rmvpe (bagus, lambat di CPU) | pm (cepat)
 RVC_COMMIT="81eed5e8f68b6bed1789f682fe78cdd324495afc"
 HF_REVISION="e6d0c1a17da07c33557852f9dfa2bd44cc75737d"
@@ -59,6 +56,79 @@ VOCALSET_MD5="0c09396242f946e7111ad7d8fc649b81"
 WORK="${WORK:-$PWD/rvc-work}"
 OUT="${OUT:-$PWD/output}"
 mkdir -p "$WORK" "$OUT"
+START_TS="$(date +%s)"
+STAGE="setup"
+stage() { STAGE="$1"; echo "== [$STAGE] elapsed=$(( $(date +%s) - START_TS ))s =="; df -h . | tail -1; }
+
+# BEGIN package_output
+# Kemas SEMUA hasil ke output/<exp>-hasil.mp4 (ZIP di ekor MP4) apa pun yang
+# terjadi, supaya artifact workflow (output/**/*.mp4) menangkap model,
+# checkpoint, dan log diagnosis walau job gagal di tengah. Exit code asli
+# dipertahankan: gagal tetap terlihat gagal.
+package_output() {
+  rc=$?
+  trap - EXIT
+  set +e
+  mkdir -p "$OUT"
+  rvc="$WORK/rvc"
+  if [ -d "$rvc" ]; then
+    for f in "$rvc/assets/weights/${EXP_NAME}"*.pth \
+             "$rvc/assets/indices/"*.index \
+             "$rvc/logs/$EXP_NAME/added_"*.index \
+             "$rvc/logs/$EXP_NAME/G_2333333.pth" \
+             "$rvc/logs/$EXP_NAME/D_2333333.pth" \
+             "$rvc/logs/$EXP_NAME/train.log" \
+             "$rvc/logs/$EXP_NAME/preprocess.log" \
+             "$rvc/logs/$EXP_NAME/extract_f0_feature.log" \
+             "$rvc/logs/$EXP_NAME/train_index.log" \
+             "$rvc/logs/$EXP_NAME/filelist.txt" \
+             "$rvc/logs/$EXP_NAME/config.json"; do
+      [ -e "$f" ] && cp -vL "$f" "$OUT"/ 2>/dev/null
+    done
+  fi
+  {
+    echo "exit_code=$rc"
+    echo "stage_terakhir=$STAGE"
+    echo "singer=$SINGER_ID exp=$EXP_NAME epochs_target=$EPOCHS save_every=$SAVE_EVERY train_timeout=$TRAIN_TIMEOUT f0=$F0_METHOD"
+    echo "elapsed_detik=$(( $(date +%s) - START_TS ))"
+    echo "ekstrak isi: unzip ${EXP_NAME}-hasil.mp4"
+  } > "$OUT/STATUS.txt"
+  if [ ! -s "$OUT/ATRIBUSI.txt" ]; then
+    cat > "$OUT/ATRIBUSI.txt" <<EOF2
+Model RVC v2 40kHz dilatih dari VocalSet (penyanyi $SINGER_ID).
+VocalSet: Wilkins, Seetharaman, Wahl & Pardo (2018), Zenodo 1442513,
+lisensi CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Kode RVC: RVC-Project, lisensi MIT. Bobot pretrained: lj1995/VoiceConversionWebUI (MIT).
+Penyanyi VocalSet tidak meng-endorse hasil ini.
+EOF2
+  fi
+  rm -f "$OUT/${EXP_NAME}-hasil.mp4"
+  (cd "$OUT" && sha256sum -- * > SHA256SUMS.txt) 2>/dev/null
+  tmp_mp4="$(mktemp --suffix=.mp4)"; tmp_zip="$(mktemp --suffix=.zip)"
+  if command -v ffmpeg >/dev/null 2>&1; then
+    ffmpeg -v error -y -f lavfi -i color=c=black:s=320x240:r=1:d=1 \
+      -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=48000 \
+      -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest \
+      -movflags +faststart "$tmp_mp4" 2>/dev/null
+  fi
+  python3 - "$tmp_zip" "$OUT" <<'PYEOF2'
+import os, sys, zipfile
+zip_path, out_dir = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+    for name in sorted(os.listdir(out_dir)):
+        path = os.path.join(out_dir, name)
+        if os.path.isfile(path) and not name.endswith(".mp4"):
+            z.write(path, name)
+            print("ZIP ekor MP4 += %s (%d byte)" % (name, os.path.getsize(path)))
+PYEOF2
+  cat "$tmp_mp4" "$tmp_zip" > "$OUT/${EXP_NAME}-hasil.mp4"
+  rm -f "$tmp_mp4" "$tmp_zip"
+  ls -lh "$OUT"
+  echo "== package_output selesai rc=$rc stage=$STAGE =="
+  exit "$rc"
+}
+# END package_output
+trap package_output EXIT
 cd "$WORK"
 
 NPROC="$(nproc)"
@@ -70,6 +140,7 @@ export TOKENIZERS_PARALLELISM=false HF_HUB_DISABLE_TELEMETRY=1
 echo "== CPU=$NPROC RAM=${RAM_GB}GB batch=$BATCH singer=$SINGER_ID epoch_target=$EPOCHS =="
 df -h . | tail -1; free -h | head -2
 
+stage "install-dependensi"
 # ---- 1. Dependensi sistem + Python 3.12 --------------------------------------
 sudo apt-get update -qq
 sudo apt-get install -y -qq ffmpeg unzip libsndfile1 libportaudio2 python3.12-venv >/dev/null
@@ -121,15 +192,29 @@ root = os.path.realpath(os.getcwd())
 for name in ("train.utils", "train.data_utils", "train.losses",
              "train.mel_processing", "train.process_ckpt",
              "train.dataset.slicer2", "infer.audio", "infer.hubert",
-             "infer.module.commons", "configs.config", "i18n.i18n",
+             "infer.rmvpe", "infer.module.commons", "infer.module.models",
+             "configs.config", "i18n.i18n",
              "tools.progress", "tools.multispeaker"):
     mod = __import__(name, fromlist=["__name__"])
     path = os.path.realpath(mod.__file__)
     assert path.startswith(root + os.sep), "%s dari luar root repo: %s" % (name, path)
     print("import OK:", name)
+# Dependensi entry point yang dulu tidak dicek sama sekali (di luar root repo,
+# jadi tanpa assert path): extract_f0 butuh parselmouth, train_index butuh
+# faiss+sklearn, extract_hubert butuh soundfile, preprocess butuh scipy.signal.
+for name in ("parselmouth", "faiss", "sklearn.cluster", "soundfile",
+             "scipy.signal"):
+    __import__(name, fromlist=["__name__"])
+    print("import OK:", name)
 print("== Cek import training OK ==")
 PYEOF
+# Sintaks entry point (mereka parse sys.argv saat import, jadi py_compile saja):
+python -m py_compile train/preprocess.py train/dataset/extract_f0.py \
+  train/dataset/extract_hubert_feature.py train/train.py train/train_index.py
+echo "== Cek sintaks entry point OK =="
+python -m pip cache purge >/dev/null 2>&1 || true
 
+stage "unduh-pretrained"
 # ---- 3. Bobot pretrained (hanya yang perlu: HuBERT, RMVPE, f0 40k v2, mute) --
 mkdir -p assets/weights assets/indices logs
 hf download lj1995/VoiceConversionWebUI --revision "$HF_REVISION" \
@@ -142,13 +227,17 @@ hf download lj1995/VoiceConversionWebUI \
 hf download lj1995/VoiceConversionWebUI mute.zip --revision "$HF_REVISION" \
   --local-dir .model-downloads >/dev/null
 python -m zipfile -e .model-downloads/mute.zip logs
-for f in assets/hubert_base/pytorch_model.bin assets/rmvpe/rmvpe.pt \
+for f in assets/hubert_base/pytorch_model.bin assets/hubert_base/config.json \
+         assets/hubert_base/preprocessor_config.json assets/rmvpe/rmvpe.pt \
          assets/pretrained_v2/f0G40k.pth assets/pretrained_v2/f0D40k.pth \
-         logs/mute/0_gt_wavs/mute40k.wav; do
+         configs/v1/40k.json \
+         logs/mute/0_gt_wavs/mute40k.wav logs/mute/3_feature768/mute.npy \
+         logs/mute/2a_f0/mute.wav.npy logs/mute/2b-f0nsf/mute.wav.npy; do
   [ -s "$f" ] || { echo "File pretrained hilang: $f"; exit 1; }
 done
 echo "== Pretrained OK =="
 
+stage "unduh-dataset"
 # ---- 4. Dataset VocalSet: 1 penyanyi wanita, teknik nyanyi wajar saja --------
 cd "$WORK"
 if [ ! -s VocalSet11.zip ]; then
@@ -196,15 +285,29 @@ PYEOF
 rm -rf vocalset-raw
 ls dataset | wc -l
 
+stage "preprocess-f0-hubert"
 # ---- 5. Preprocess + ekstraksi F0 + fitur HuBERT (semua CPU) -----------------
 cd "$WORK/rvc"
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 mkdir -p "logs/$EXP_NAME"
-python -m train.preprocess "$WORK/dataset" 40000 "$NPROC" \
-  "$PWD/logs/$EXP_NAME" False 3.0
-python -m train.dataset.extract_f0 cpu "$PWD/logs/$EXP_NAME" "$NPROC" "$F0_METHOD"
+# Worker paralel: 1 thread/worker. Dulu OMP_NUM_THREADS=$NPROC diwarisi tiap
+# worker (NPROC worker x NPROC thread = oversubscription parah di 4 vCPU).
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m train.preprocess \
+  "$WORK/dataset" 40000 "$NPROC" "$PWD/logs/$EXP_NAME" False 3.0
+count_files() { find "$1" -maxdepth 1 -type f -name "$2" 2>/dev/null | wc -l; }
+assert_count() { # dir pattern label
+  n="$(count_files "$1" "$2")"; echo "cek $3: $n file"
+  [ "$n" -gt 0 ] || { echo "ERROR: $3 kosong ($1/$2) -- tahap sebelumnya gagal diam-diam"; tail -n 30 "logs/$EXP_NAME"/*.log 2>/dev/null; exit 1; }
+}
+assert_count "logs/$EXP_NAME/0_gt_wavs" '*.wav' "preprocess 0_gt_wavs"
+assert_count "logs/$EXP_NAME/1_16k_wavs" '*.wav' "preprocess 1_16k_wavs"
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m train.dataset.extract_f0 \
+  cpu "$PWD/logs/$EXP_NAME" "$NPROC" "$F0_METHOD"
+assert_count "logs/$EXP_NAME/2a_f0" '*.npy' "extract_f0 2a_f0"
+assert_count "logs/$EXP_NAME/2b-f0nsf" '*.npy' "extract_f0 2b-f0nsf"
 python -m train.dataset.extract_hubert_feature cpu 1 0 \
   "$PWD/logs/$EXP_NAME" v2 False
+assert_count "logs/$EXP_NAME/3_feature768" '*.npy' "extract_hubert 3_feature768"
 echo "== Ekstraksi fitur selesai =="
 
 # ---- 6. filelist.txt + config.json (meniru logika WebUI upstream) ------------
@@ -232,6 +335,7 @@ shutil.copyfile("configs/v1/40k.json", os.path.join(base, "config.json"))
 print("filelist:", len(lines), "baris")
 PYEOF
 
+stage "training"
 # ---- 7. Training CPU dengan batas waktu keras --------------------------------
 # Tanpa -g: upstream mendeteksi tidak ada GPU dan jatuh ke CPU (fp32).
 # -sw 1: simpan bobot siap pakai tiap SAVE_EVERY epoch; -l 1: checkpoint
@@ -246,7 +350,18 @@ TRAIN_RC=$?
 set -e
 echo "== Training berhenti rc=$TRAIN_RC (124/130 = kena batas waktu, hasil parsial dipakai) =="
 ls -lh assets/weights/ "logs/$EXP_NAME"/*.pth 2>/dev/null || true
+# Dulu rc training apa pun ditelan dan skrip exit 0 walau training crash /
+# tidak ada bobot. Sekarang: crash = gagal terlihat (trap tetap mengemas log
+# + checkpoint ke MP4 artifact), timeout dengan bobot = hasil parsial sah.
+case "$TRAIN_RC" in
+  0|124|130) ;;
+  *) echo "ERROR: training crash rc=$TRAIN_RC"; tail -n 50 "logs/$EXP_NAME/train.log" 2>/dev/null; exit 1 ;;
+esac
+ls assets/weights/"$EXP_NAME"*.pth >/dev/null 2>&1 || {
+  echo "ERROR: tidak ada bobot .pth setelah training (belum mencapai $SAVE_EVERY epoch?)"
+  tail -n 50 "logs/$EXP_NAME/train.log" 2>/dev/null; exit 1; }
 
+stage "index-kemas"
 # ---- 8. Index FAISS + kemas output -------------------------------------------
 python -m train.train_index "$EXP_NAME" v2 "$PWD/assets/indices" "$NPROC" single || \
   echo "PERINGATAN: train_index gagal, model .pth tetap dikemas tanpa index."
@@ -266,6 +381,4 @@ lisensi CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 Kode RVC: RVC-Project, lisensi MIT. Bobot pretrained: lj1995/VoiceConversionWebUI (MIT).
 Penyanyi VocalSet tidak meng-endorse hasil ini.
 EOF
-(cd "$OUT" && sha256sum -- * > SHA256SUMS.txt) || true
-ls -lh "$OUT"
-echo "SELESAI. Artefak di $OUT (upload sebagai artifact workflow)."
+echo "SELESAI. Hasil dikemas trap package_output ke $OUT/${EXP_NAME}-hasil.mp4 (ZIP di ekor MP4; ekstrak: unzip file itu)."
