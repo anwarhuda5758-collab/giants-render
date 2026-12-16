@@ -135,39 +135,25 @@ if [ "$DRY_RUN" = "1" ]; then
   exit 0
 fi
 
-# --- 2. Unduh sumber + pastikan bukan halaman login ---------------------------
-if [ ! -s "$SRC" ]; then
-  log "Unduh sumber (2,9 GB)..."
-  curl -sL --fail --retry 3 --retry-delay 10 -o "$SRC" "$SOURCE_URL" \
-    || { echo "ERROR unduh sumber gagal" >&2; exit 1; }
-fi
-SIZE="$(stat -c%s "$SRC")"
-HEAD4="$(head -c 4 "$SRC" | od -An -tx1 | tr -d ' \n')"
-# HTML login Google mulai dengan '<!do' = 3c21646f ; MP4 punya 'ftyp' di byte 4-7
-FTYP="$(dd if="$SRC" bs=1 skip=4 count=4 2>/dev/null || true)"
-if [ "$FTYP" != "ftyp" ]; then
-  echo "ERROR sumber bukan MP4 (head=$HEAD4, ukuran=$SIZE). Kemungkinan file Drive masih privat / halaman login." >&2
-  echo "Ubah sharing Drive jadi anyone-reader atau isi SOURCE_URL lain, lalu coba lagi." >&2
-  exit 1
-fi
-if [ "$SIZE" != "$EXPECTED_SIZE" ]; then
-  log "PERINGATAN ukuran $SIZE != perkiraan $EXPECTED_SIZE (lanjut, probe yang menentukan)"
-fi
-
-# --- 3. Probe durasi + codec --------------------------------------------------
-DUR="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC")"
-VCODEC="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 "$SRC")"
-ACODEC="$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$SRC" || true)"
-log "Probe: durasi=${DUR} dtk, video=$VCODEC, audio=$ACODEC, ukuran=$SIZE"
-python3 - "$DUR" <<'PY' || { echo "ERROR durasi sumber tidak terbaca / terlalu pendek" >&2; exit 1; }
+# --- 2. Probe sumber langsung dari URL (TANPA unduh 2,9 GB) ----------------
+# Cara cepat 2026-12-16: feed harus masuk dalam hitungan menit, jadi
+# ffmpeg stream langsung dari URL Drive (HTTP range seek terbukti jalan:
+# probe 13 dtk, seek ke 12:00:00 dapat frame 29 dtk dari jaringan lokal,
+# runner biasanya lebih cepat). Unduh penuh dulu terbukti bikin feed
+# telat masuk belasan menit. Reconnect dipasang di input ffmpeg.
+log "Probe sumber langsung dari URL (tanpa unduh penuh) $(date -u +%H:%M:%S) UTC..."
+DUR="$(timeout 120 ffprobe -v error -show_entries format=duration -of csv=p=0 "$SOURCE_URL" || true)"
+VCODEC="$(timeout 120 ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 "$SOURCE_URL" || true)"
+log "Probe: durasi=${DUR:-?} dtk, video=${VCODEC:-?} $(date -u +%H:%M:%S) UTC"
+python3 - "${DUR:-0}" <<'PYEOF' || { echo "ERROR durasi sumber tidak terbaca / URL tidak bisa di-stream" >&2; exit 1; }
 import sys
 d = float(sys.argv[1])
 print(f"[live-sholawat] durasi sumber {d/3600:.2f} jam")
 sys.exit(0 if d > 3600 else 1)
-PY
+PYEOF
 
 if [ "$PREFLIGHT" = "1" ]; then
-  log "PREFLIGHT LOLOS: runner bisa unduh + probe sumber. Belum live."
+  log "PREFLIGHT LOLOS: URL sumber bisa di-probe/stream langsung. Belum live."
   exit 0
 fi
 
@@ -193,8 +179,11 @@ fi
 # Setting WAJIB identik di semua segmen (syarat failover primary/backup
 # YouTube): transcode tetap 720p30, bitrate/keyframe/audio sama persis,
 # bukan stream copy yang bisa beda antar segmen.
+log "Mulai kirim feed ke YouTube $(date -u +%H:%M:%S) UTC..."
 exec ffmpeg -hide_banner -loglevel warning -nostdin \
-  -re -ss "$START_OFFSET" -i "$SRC" -t "$STREAM_SECONDS" \
+  -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 10 \
+  -rw_timeout 30000000 \
+  -re -ss "$START_OFFSET" -i "$SOURCE_URL" -t "$STREAM_SECONDS" \
   -vf "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=30" \
   -c:v libx264 -preset veryfast -b:v 2500k -maxrate 2500k -bufsize 5000k \
   -g 60 -keyint_min 60 -sc_threshold 0 \
