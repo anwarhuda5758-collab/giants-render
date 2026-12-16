@@ -5,7 +5,7 @@ OUTPUT_DIR="${OUTPUT_DIR:-output}"; WORK_DIR="${WORK_DIR:-work-sawah-1layar}"
 SRC="$WORK_DIR/footage-baru-sawah.mp4"; AUDIO="$WORK_DIR/full-album-12-lagu.mp3"
 OUT="$OUTPUT_DIR/sawah-1layar-12lagu.mp4"; CONTOH="$OUTPUT_DIR/sawah-1layar-12lagu-contoh.mp4"
 FOOTAGE_ID="1KJJpbB48TCirwsW8go6YM-iQMBUNclom"; FOOTAGE_SIZE=292282716
-AUDIO_ID="12MYcYcrF-PibHEFmrFwDKsb7q4Dp8T1v"; AUDIO_SIZE=140717805
+AUDIO_SIZE=140717805; AUDIO_SHA256="21ef4fa91c24815276b353fc70066a1047c95bb4230f76c05b65992d5d90e141" # Drive quota exceeded 2040B, audio dipecah 3 bagian hosting muse.ai s/d 18 Des 2026
 mkdir -p "$OUTPUT_DIR" "$WORK_DIR"
 log() { echo "[sawah-1layar] $*"; }
 bash -n "$0" || { echo "sintaks rusak" >&2; exit 1; }
@@ -26,7 +26,19 @@ dl() { # file id size label
 }
 dl "$SRC" "$FOOTAGE_ID" "$FOOTAGE_SIZE" "footage-baru-sawah.mp4"
 MAGIC="$(head -c 12 "$SRC" | tail -c 8)"; case "$MAGIC" in *ftyp*) ;; *) echo "ERROR footage bukan MP4: $MAGIC" >&2; exit 1;; esac
-dl "$AUDIO" "$AUDIO_ID" "$AUDIO_SIZE" "full-album-12-lagu.mp3"
+if [ ! -s "$AUDIO" ] || [ "$(stat -c%s "$AUDIO")" != "$AUDIO_SIZE" ]; then
+  log "Unduh audio 12 lagu 3 bagian..."
+  curl -sL --fail --retry 3 --retry-delay 5 -o "$WORK_DIR/audio.part00" "https://muse.ai/files/1528776000309971/29499946672980798/3lrhcw8vaeyw23h6mj6x1zrg/audio.part00" || { echo "ERROR unduh audio.part00" >&2; exit 1; }
+  curl -sL --fail --retry 3 --retry-delay 5 -o "$WORK_DIR/audio.part01" "https://muse.ai/files/1528776000309971/4834225816808705/ic5u4ty3ym691q6w04ciqn76/audio.part01" || { echo "ERROR unduh audio.part01" >&2; exit 1; }
+  curl -sL --fail --retry 3 --retry-delay 5 -o "$WORK_DIR/audio.part02" "https://muse.ai/files/1528776000309971/1188836330285644/fdv4rtfbqoq6oeyezrjzrxpn/audio.part02" || { echo "ERROR unduh audio.part02" >&2; exit 1; }
+  [ "$(stat -c%s "$WORK_DIR/audio.part00")" = "70000000" ] || { echo "ERROR ukuran audio.part00: $(stat -c%s "$WORK_DIR/audio.part00")" >&2; exit 1; }
+  [ "$(stat -c%s "$WORK_DIR/audio.part01")" = "70000000" ] || { echo "ERROR ukuran audio.part01: $(stat -c%s "$WORK_DIR/audio.part01")" >&2; exit 1; }
+  [ "$(stat -c%s "$WORK_DIR/audio.part02")" = "717805" ] || { echo "ERROR ukuran audio.part02: $(stat -c%s "$WORK_DIR/audio.part02")" >&2; exit 1; }
+  cat "$WORK_DIR/audio.part00" "$WORK_DIR/audio.part01" "$WORK_DIR/audio.part02" > "$AUDIO"
+fi
+[ "$(stat -c%s "$AUDIO")" = "$AUDIO_SIZE" ] || { echo "ERROR ukuran audio tidak cocok: $(stat -c%s "$AUDIO") != $AUDIO_SIZE" >&2; exit 1; }
+echo "$AUDIO_SHA256  $AUDIO" | sha256sum -c - || { echo "ERROR sha256 audio tidak cocok" >&2; exit 1; }
+log "full-album-12-lagu.mp3 OK: $AUDIO_SIZE byte sha256 cocok"
 dur() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1"; }
 VDUR="$(dur "$SRC")"; ADUR="$(dur "$AUDIO")"
 log "Footage ${VDUR}s (di-loop), audio 12 lagu ${ADUR}s"
