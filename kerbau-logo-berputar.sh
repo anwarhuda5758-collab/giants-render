@@ -132,12 +132,13 @@ for entry in "${FILES[@]}"; do
   TOTAL="$(python3 -c "print($TOTAL+$d)")"
 done
 log "Total durasi audio 12 lagu: ${TOTAL}s"
+python3 -c "import sys; sys.exit(0 if 3500 < float('$TOTAL') < 3530 else 1)" || { echo "ERROR total audio di luar 58:37±13s: $TOTAL" >&2; exit 1; }
 
 # --- 5. Filter: 2 layar penuh + showcqt emas lebar memanjang transparan ---
 # Bar 1560x180: sumber showcqt 480x180 di-scale neighbor biar bar
 # tebal, cscheme emas kedua kanal, colorkey buang latar hitam (tanpa
 # band hitam), alpha 0.9, overlay tengah bawah x=180 y=880.
-FILTER="[0:v]crop=${CROP},split=2[kiri0][kanan0];[kiri0]scale=640:720:force_original_aspect_ratio=increase,crop=640:720,setsar=1[kiri];[kanan0]hflip,scale=640:720:force_original_aspect_ratio=increase,crop=640:720,setsar=1[kanan];[kiri][kanan]hstack,setsar=1[bg];[1:a]asplit=2[aout][avis];[avis]highpass=f=80,bass=g=-6,treble=g=6,volume=9dB,showcqt=s=480x120:fps=24:bar_h=120:axis_h=0:sono_h=0:axis=0:bar_v=25:bar_g=1.5:tc=0.3:count=6:basefreq=50:endfreq=12000:cscheme=1|0.85|0.2|1|0.85|0.2,scale=1280:120:flags=neighbor,format=rgba,colorkey=0x000000:0.15:0.1,colorchannelmixer=aa=0.9[viz];[bg][viz]overlay=x=0:y=600:shortest=1[bgv];[3:v]scale=150:150,format=rgba,rotate=angle='t*0.6':ow=150:oh=150:c=none[logo];[bgv][logo]overlay=x=565:y=235[bgvl];[4:v]scale=240:110,format=rgba[txt];[bgvl][txt]overlay=x=520:y=390,format=yuv420p,setsar=1[vout]"
+FILTER="[0:v]crop=${CROP},split=2[kiri0][kanan0];[kiri0]scale=640:720:force_original_aspect_ratio=increase,crop=640:720,setsar=1[kiri];[kanan0]hflip,scale=640:720:force_original_aspect_ratio=increase,crop=640:720,setsar=1[kanan];[kiri][kanan]hstack,setsar=1[bg];[1:a]asplit=2[aout][avis];[avis]highpass=f=80,bass=g=-6,treble=g=6,volume=9dB,showcqt=s=480x120:fps=24:bar_h=120:axis_h=0:sono_h=0:axis=0:bar_v=25:bar_g=1.5:tc=0.3:count=6:basefreq=50:endfreq=12000:cscheme=1|0.85|0.2|1|0.85|0.2,scale=1280:120:flags=neighbor,format=rgba,colorkey=0x000000:0.15:0.1,colorchannelmixer=aa=0.9[viz];[bg][viz]overlay=x=0:y=600:shortest=1[bgv];[3:v]scale=150:150,format=rgba,rotate=angle='t*0.6':ow=150:oh=150:c=none[logo];[bgv][logo]overlay=x=565:y=235:shortest=1[bgvl];[4:v]scale=240:110,format=rgba[txt];[bgvl][txt]overlay=x=520:y=390:shortest=1,format=yuv420p,setsar=1[vout]"
 
 render() {
   local out="$1"; shift
@@ -170,8 +171,8 @@ if [ "${CONTOH_SAJA:-0}" = "1" ]; then
 fi
 
 # --- 7. Render penuh 58:37 ---
-log "Render penuh kerbau 2 layar + visualizer emas lebar memanjang..."
-render "$OUT" -shortest
+log "Render penuh kerbau 2 layar + visualizer emas lebar memanjang, BATAS KERAS 3517s (58:37)..."
+render "$OUT" -t 3517 -frames:v 84408
 
 # --- 8. QC hasil ---
 [ -s "$OUT" ] || { echo "ERROR hasil tidak ada" >&2; exit 1; }
@@ -183,8 +184,8 @@ OA="$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 
 [ -n "$OA" ] || { echo "ERROR hasil tidak ada audio" >&2; exit 1; }
 python3 -c "
 import sys
-total, out = float('$TOTAL'), float('$ODUR')
-print(f'[kerbau-viz] QC durasi audio {total:.2f}s hasil {out:.2f}s selisih {abs(total-out):.2f}s')
+total, out = 3517.0, float('$ODUR')
+print(f'[kerbau-viz] QC durasi target {total:.2f}s hasil {out:.2f}s selisih {abs(total-out):.2f}s')
 sys.exit(0 if abs(total-out) < 3 else 1)
 " || { echo "ERROR durasi hasil meleset" >&2; exit 1; }
 ffmpeg -hide_banner -i "$OUT" -af loudnorm=print_format=json -f null - 2>&1 | tail -15 || true
