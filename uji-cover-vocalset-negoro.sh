@@ -26,8 +26,14 @@
 #   B pitch0-nada-asli   : vokal clone +0 (timbre wanita f8 di nada asli),
 #                          instrumental asli, kunci sama persis lagu asal.
 # Setelan artikulasi dari pelajaran run #44: protect=0.5, index_rate=0.75
-# (index sekarang ADA, dulu tidak), presence +3 dB di 3,5 kHz, tanpa reverb
-# tambahan supaya artikulasi dinilai apa adanya.
+# (index sekarang ADA, dulu tidak). Cengkok sedikit atas permintaan Anwar:
+# vibrato sangat tipis 5,5 Hz kedalaman 0,06 pada vokal clone saja, sebelum
+# reverb, supaya ada goyang dangdut halus tanpa mengubah kunci lagu.
+# protect/index_rate sengaja TIDAK diubah: protect 0,5 menjaga konsonan dan
+# index_rate 0,75 menjaga timbre; mengubahnya bersama vibrato membuat hasil
+# sulit dinilai penyebabnya dan berisiko menggerus artikulasi. Risiko vibrato
+# konstan adalah bunyi goyang berlebihan, karena itu kedalamannya dipilih
+# paling tipis (default ffmpeg 0,5 jauh lebih kuat).
 # =============================================================================
 set -euo pipefail
 
@@ -60,7 +66,7 @@ package_output() {
   {
     echo "exit_code=$rc"
     echo "stage_terakhir=$STAGE"
-    echo "seg_start=$SEG_START seg_dur=$SEG_DUR varian=pitch7-musik-naik7,pitch0-nada-asli protect=0.5 index_rate=0.75 f0=rmvpe"
+    echo "seg_start=$SEG_START seg_dur=$SEG_DUR varian=pitch7-musik-naik7,pitch0-nada-asli protect=0.5 index_rate=0.75 f0=rmvpe cengkok=vibrato-5.5Hz-depth0.06"
     echo "elapsed_detik=$(( $(date +%s) - START_TS ))"
   } > "$OUT/STATUS.txt"
   rm -f "$OUT/uji-cover-vocalset-negoro.mp4"
@@ -280,9 +286,14 @@ for SPEC in "7 pitch7-musik-naik7 $INST_NAIK7" "0 pitch0-nada-asli $INST"; do
   #   ringan, presence terkendali +2 dB @3,5 kHz (turun dari +3 dB agar
   #   tidak kasar), reverb ruang kecil pendek wet rendah (aecho 45 ms,
   #   decay 0,12, sekitar 10-15 persen) supaya lembut tanpa tenggelam.
+  # - Cengkok sedikit: vibrato=f=5.5:d=0.06 pada vokal clone saja, sebelum
+  #   reverb agar goyangnya dihaluskan ruang. Frekuensi 5,5 Hz meniru
+  #   getar vokal manusia; kedalaman 0,06 sangat tipis dibanding default
+  #   ffmpeg 0,5, dipilih agar tidak terdengar goyang berlebihan dan tidak
+  #   menggeser kesan kunci lagu. Berlaku sama di varian A dan B.
   # Mastering akhir loudnorm -14 LUFS / TP -1,5.
   ffmpeg -v error -y -i "$INST_USE" -i "$WORK/vokal-clone+$PITCH.wav" \
-    -filter_complex "[1:a]aresample=48000,highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=10:release=150:makeup=2,deesser=i=0.4:m=0.5:f=0.5,equalizer=f=3500:t=q:w=1:g=2,aecho=0.8:0.85:45:0.12,volume=0.5dB,asplit=2[v][vsc];[0:a]aresample=48000,volume=-0.5dB[i];[i][vsc]sidechaincompress=threshold=0.05:ratio=2:attack=20:release=250:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]" \
+    -filter_complex "[1:a]aresample=48000,highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=10:release=150:makeup=2,deesser=i=0.4:m=0.5:f=0.5,equalizer=f=3500:t=q:w=1:g=2,vibrato=f=5.5:d=0.06,aecho=0.8:0.85:45:0.12,volume=0.5dB,asplit=2[v][vsc];[0:a]aresample=48000,volume=-0.5dB[i];[i][vsc]sidechaincompress=threshold=0.05:ratio=2:attack=20:release=250:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]" \
     -map "[a]" -ar 48000 "$OUT/contoh-$LABEL.wav"
   ffmpeg -v error -y -i "$OUT/contoh-$LABEL.wav" \
     -codec:a libmp3lame -b:a 320k "$OUT/contoh-$LABEL.mp3"
@@ -293,7 +304,7 @@ cp "$WORK/vokal-clone+0.wav" "$OUT/vokal-clone+0.wav"
 stage "qc"
 {
   echo "Uji cover clone VocalSet f8 e16 x Negoro Angin reff ${SEG_START}-$((SEG_START+SEG_DUR))s"
-  echo "protect=0.5 index_rate=0.75 f0=rmvpe presence=+2dB@3.5kHz vokal=+0.5dB musik=-0.5dB sidechain-ducking-ringan kompresor-lembut deesser-ringan reverb-halus loudnorm=-14LUFS/TP-1.5"
+  echo "protect=0.5 index_rate=0.75 f0=rmvpe cengkok=vibrato-5.5Hz-depth0.06-vokal-saja presence=+2dB@3.5kHz vokal=+0.5dB musik=-0.5dB sidechain-ducking-ringan kompresor-lembut deesser-ringan reverb-halus loudnorm=-14LUFS/TP-1.5"
   echo "transpose instrumental varian A: $(cat "$WORK/transpose-method.txt" 2>/dev/null || echo tidak tercatat)"
   echo "-- keseimbangan vokal vs musik (volumedetect)"
   for f in "$WORK/vokal-clone+7.wav" "$WORK/vokal-clone+0.wav" "$INST_NAIK7" "$INST"; do
