@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
-# dj-tiktok-jedag-jedug.sh — DJ TikTok Terbaru 2026 visual JEDAG JEDUG
+# dj-tiktok-jedag-jedug.sh — DJ TikTok Terbaru 2026 visual JEDAG JEDUG GEMERLAP FANTASTIS
 # (ATM referensi Anwar, dimodifikasi): logo lingkaran besar di tengah,
 # blob waveform pink/magenta berdenyut mengikuti bass mengelilingi logo,
-# latar gelap dramatis magenta. Branding SENJA DANGDUT LAWAS; logo tengah
+# latar gelap dramatis magenta. GEMERLAP: partikel sparkle emas-pink
+# beterbangan, lens flare halus berdenyut, ring neon berlapis mengikuti
+# bentuk blob, sinar cahaya berputar pelan dari logo, glow blob emas-pink,
+# bokeh hidup bergerak, hue latar bergeser lebih terasa per bagian. Branding SENJA DANGDUT LAWAS; logo tengah
 # sampul senja nyata dalam lingkaran. TANPA logo/nama DJ Escobar, TANPA
 # wajah anime referensi.
 # Blob digambar per frame dari envelope bass audio asli (bandpass ~90Hz,
@@ -36,7 +39,7 @@ package_output() {
   {
     echo "exit_code=$rc"
     echo "stage_terakhir=$STAGE"
-    echo "dj_tiktok_jedag_jedug blob_pink_bass logo_lingkaran_senja dur=${DUR}s seg_start=${SEG_START} sumber=2012.016s senyap_akhir_96.7s_dipotong 1280x720 loudnorm=-14LUFS/TP-1.5 tanpa_pitch"
+    echo "dj_tiktok_jedag_jedug_gemerlap_fantastis sparkle_emas_pink lens_flare ring_neon_berlapis sinar_berputar glow_blob bokeh_hidup hue_bergeser blob_pink_bass logo_lingkaran_senja dur=${DUR}s seg_start=${SEG_START} sumber=2012.016s senyap_akhir_96.7s_dipotong 1280x720 loudnorm=-14LUFS/TP-1.5 tanpa_pitch"
     echo "elapsed_detik=$(( $(date +%s) - START_TS ))"
   } > "$OUT/STATUS.txt"
   rm -f "$OUT/dj-jedag-paket.mp4" "$OUT/dj-tiktok-terbaru-2026.mp4"
@@ -81,7 +84,7 @@ for cmd in ffmpeg ffprobe curl python3; do
   command -v "$cmd" >/dev/null || { echo "ERROR $cmd tidak ada" >&2; exit 1; }
 done
 FILTERS="$(ffmpeg -hide_banner -filters 2>/dev/null)"
-for f in fps setsar format overlay loudnorm aresample afade drawbox hue bandpass; do
+for f in fps setsar format overlay loudnorm aresample afade drawbox hue bandpass rotate crop eq; do
   grep -qw "$f" <<<"$FILTERS" || { echo "ERROR filter $f tidak tersedia" >&2; exit 1; }
 done
 ENCODERS="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
@@ -174,9 +177,10 @@ bg = Image.alpha_composite(bg.convert("RGBA"), tint)
 # bokeh magenta halus + vignette gelap tepi
 bok = Image.new("RGBA", (1280, 720), (0, 0, 0, 0)); bd = ImageDraw.Draw(bok)
 random.seed(20261219)
-for _ in range(26):
-    r = random.randint(18, 90); x, y = random.randint(0, 1280), random.randint(0, 720)
-    bd.ellipse([x - r, y - r, x + r, y + r], fill=(255, 40, 170, random.randint(10, 30)))
+for _ in range(44):
+    r = random.randint(14, 95); x, y = random.randint(0, 1280), random.randint(0, 720)
+    col = random.choice([(255, 40, 170), (255, 190, 70), (255, 90, 210), (170, 70, 255)])
+    bd.ellipse([x - r, y - r, x + r, y + r], fill=col + (random.randint(12, 38),))
 bg = Image.alpha_composite(bg, bok.filter(ImageFilter.GaussianBlur(16)))
 vig = Image.new("L", (1280, 720), 0); vd = ImageDraw.Draw(vig)
 vd.ellipse([-260, -180, 1540, 900], fill=255)
@@ -217,29 +221,107 @@ td.text((640, 668), "Negoro Angin  •  Amnesia  •  Terbelah Jadi Dua", font=F
         fill=(255, 255, 255, 255), anchor="mm", stroke_width=2,
         stroke_fill=(60, 0, 40, 255))
 txt.save(f"{W}/text.png")
-print("aset jedag OK: bg gelap magenta, logo lingkaran senja, teks")
+# --- GEMERLAP: sinar berputar, bokeh bergerak, sparkle + lens flare ---
+# Sinar cahaya dari logo (720x720, diputar pelan oleh ffmpeg rotate).
+rays = Image.new("RGBA", (720, 720), (0, 0, 0, 0)); rd = ImageDraw.Draw(rays)
+for k in range(24):
+    a0 = k / 24 * 2 * math.pi; a1 = a0 + (2 * math.pi / 24) * 0.42
+    col = (255, 190, 80, 62) if k % 2 == 0 else (255, 60, 190, 54)
+    rd.polygon([(360, 360),
+                (360 + 520 * math.cos(a0), 360 + 520 * math.sin(a0)),
+                (360 + 520 * math.cos(a1), 360 + 520 * math.sin(a1))], fill=col)
+rays = rays.filter(ImageFilter.GaussianBlur(6))
+# lubang tengah supaya sinar tidak menutupi logo
+hole = Image.new("L", (720, 720), 255)
+ImageDraw.Draw(hole).ellipse([360 - 215, 360 - 215, 360 + 215, 360 + 215], fill=0)
+hole = hole.filter(ImageFilter.GaussianBlur(30))
+rays.putalpha(Image.composite(rays.split()[3], Image.new("L", (720, 720), 0), hole))
+rays.save(f"{W}/rays.png")
+
+# Bokeh hidup: kanvas lebih besar, di-crop bergerak pelan oleh ffmpeg.
+bok2 = Image.new("RGBA", (1500, 850), (0, 0, 0, 0)); b2 = ImageDraw.Draw(bok2)
+random.seed(19122026)
+for _ in range(60):
+    r = random.randint(10, 70); x, y = random.randint(0, 1500), random.randint(0, 850)
+    col = random.choice([(255, 60, 190), (255, 200, 90), (255, 140, 220), (190, 100, 255)])
+    b2.ellipse([x - r, y - r, x + r, y + r], fill=col + (random.randint(14, 44),))
+    b2.ellipse([x - r, y - r, x + r, y + r], outline=col + (70,), width=2)
+bok2.filter(ImageFilter.GaussianBlur(5)).save(f"{W}/bokeh.png")
+
+# Sparkle emas-pink beterbangan + lens flare halus: loop 96 frame (4 detik).
+import os as _os
+_os.makedirs(f"{W}/sparkle", exist_ok=True)
+random.seed(20261219)
+parts = []
+for _ in range(110):
+    parts.append(dict(x=random.uniform(0, 1280), y=random.uniform(0, 720),
+                      r=random.uniform(2.5, 7.5), sp=random.uniform(14, 42),
+                      ph=random.uniform(0, 6.28), tw=random.uniform(1.6, 3.4),
+                      col=random.choice([(255, 214, 110), (255, 120, 215),
+                                         (255, 255, 255), (255, 180, 80)])))
+for fr in range(96):
+    t = fr / 24.0
+    img = Image.new("RGBA", (1280, 720), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
+    # lens flare halus diagonal, berdenyut dan bergeser pelan
+    fx = 640 + 430 * math.sin(t * 2 * math.pi / 4.0)
+    fy = 360 + 210 * math.cos(t * 2 * math.pi / 4.0)
+    fa = int(46 + 30 * (0.5 + 0.5 * math.sin(t * 2 * math.pi / 2.0)))
+    flare = Image.new("RGBA", (1280, 720), (0, 0, 0, 0)); fd = ImageDraw.Draw(flare)
+    for rr, aa in [(150, fa), (95, fa + 22), (48, fa + 40)]:
+        fd.ellipse([fx - rr, fy - rr, fx + rr, fy + rr], fill=(255, 170, 220, aa))
+    fd.ellipse([1280 - fx - 60, 720 - fy - 60, 1280 - fx + 60, 720 - fy + 60],
+               fill=(255, 210, 120, fa))
+    img = Image.alpha_composite(img, flare.filter(ImageFilter.GaussianBlur(28)))
+    d = ImageDraw.Draw(img)
+    for pt in parts:
+        y = (pt["y"] - pt["sp"] * t) % 720
+        x = pt["x"] + 16 * math.sin(t * 0.9 + pt["ph"])
+        tw = 0.35 + 0.65 * abs(math.sin(t * pt["tw"] + pt["ph"]))
+        r = pt["r"] * tw; a = int(90 + 165 * tw)
+        col = pt["col"] + (a,)
+        d.ellipse([x - r * 0.32, y - r * 0.32, x + r * 0.32, y + r * 0.32], fill=col)
+        d.line([x - r * 2.1, y, x + r * 2.1, y], fill=col, width=2)
+        d.line([x, y - r * 2.1, x, y + r * 2.1], fill=col, width=2)
+        d.line([x - r * 1.1, y - r * 1.1, x + r * 1.1, y + r * 1.1],
+               fill=pt["col"] + (a // 2,), width=1)
+        d.line([x - r * 1.1, y + r * 1.1, x + r * 1.1, y - r * 1.1],
+               fill=pt["col"] + (a // 2,), width=1)
+    img.save(f"{W}/sparkle/{fr:04d}.png", compress_level=1)
+print("aset jedag gemerlap OK: bg, logo, teks, rays, bokeh, sparkle 96 frame")
 PYEOF
-for a in bg logo text; do
+for a in bg logo text rays bokeh; do
   [ -s "$WORK/$a.png" ] || { echo "ERROR aset $a.png gagal dibuat" >&2; exit 1; }
 done
+[ -s "$WORK/sparkle/0000.png" ] && [ -s "$WORK/sparkle/0095.png" ] \
+  || { echo "ERROR frame sparkle gagal dibuat" >&2; exit 1; }
 
 stage "render-jedag"
 # Python menggambar layer blob+logo 720x720 per frame dari envelope bass
 # dan mem-pipe rawvideo RGBA ke ffmpeg; ffmpeg menyusun bg + blob + teks
 # + progress bar + audio loudnorm.
 END_LABEL="$(printf '%d\\:%02d' $((DUR / 60)) $((DUR % 60)))"
-FILTER="[1:v]fps=${FPS},setsar=1,hue=h='10*sin(t/53)':s=1.05[bg];"
-FILTER+="[bg][0:v]overlay=x=280:y=0:shortest=1[b1];"
-FILTER+="[b1][2:v]overlay=x=0:y=0:shortest=1,"
+FILTER="[1:v]fps=${FPS},setsar=1,hue=h='24*sin(t/47)':s=1.18,"
+FILTER+="eq=saturation='1.12+0.14*sin(t/3.1)':eval=frame[bg];"
+FILTER+="[2:v]fps=${FPS},rotate=a='t*0.055':ow=720:oh=720:c=none[rays];"
+FILTER+="[bg][rays]overlay=x=280:y=0:shortest=1[b0];"
+FILTER+="[3:v]fps=${FPS},crop=1280:720:x='110+90*sin(t/31)':y='65+45*cos(t/37)'[bok];"
+FILTER+="[b0][bok]overlay=x=0:y=0:shortest=1[b1];"
+FILTER+="[b1][0:v]overlay=x=280:y=0:shortest=1[b2];"
+FILTER+="[4:v]fps=${FPS},setsar=1[spark];"
+FILTER+="[b2][spark]overlay=x=0:y=0:shortest=1[b3];"
+FILTER+="[b3][5:v]overlay=x=0:y=0:shortest=1,"
 FILTER+="drawbox=x=190:y=712:w=900:h=6:color=white@0.30:t=fill,"
 FILTER+="drawbox=x=190:y=712:w='900*min(t/${DUR},1)':h=6:color=0xFF2DAA:t=fill,"
 FILTER+="format=yuv420p,setsar=1[vout];"
-FILTER+="[3:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
+FILTER+="[6:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
 FILTER+="afade=t=in:st=0:d=0.5,afade=t=out:st=$((DUR - 1)):d=0.5[aout]"
-log "Render jedag jedug ${DUR}s ${FPS}fps CRF20 (blob bass per frame)..."
+log "Render jedag jedug GEMERLAP ${DUR}s ${FPS}fps CRF20 (blob bass + sparkle + rays + bokeh)..."
 python3 - <<'PYEOF' | ffmpeg -y -v error -stats \
   -f rawvideo -pix_fmt rgba -s 720x720 -r "$FPS" -i - \
   -loop 1 -framerate "$FPS" -t "$DUR" -i "$WORK/bg.png" \
+  -loop 1 -framerate "$FPS" -t "$DUR" -i "$WORK/rays.png" \
+  -loop 1 -framerate "$FPS" -t "$DUR" -i "$WORK/bokeh.png" \
+  -stream_loop -1 -framerate "$FPS" -t "$DUR" -i "$WORK/sparkle/%04d.png" \
   -loop 1 -framerate "$FPS" -t "$DUR" -i "$WORK/text.png" \
   -ss "$SEG_START" -t "$DUR" -i "$AUDIO" \
   -filter_complex "$FILTER" -map "[vout]" -map "[aout]" \
@@ -291,15 +373,32 @@ for level in range(40):
                    + 0.025 * math.sin(8 * th + ph * 2.3)) * (0.35 + lv)
             r = 228 + 46 * lv + 228 * wob
             pts.append((C + r * math.cos(th), C + r * math.sin(th)))
-        glow = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-        gd = ImageDraw.Draw(glow)
-        gd.polygon(pts, fill=(255, 20, 160, 150))
-        glow = glow.filter(ImageFilter.GaussianBlur(18))
-        img = Image.alpha_composite(img, glow)
+        # Glow berlapis emas luar + pink dalam, makin bercahaya saat bass naik.
+        for scale, col, blur in [(1.10, (255, 180, 60, 90), 30),
+                                 (1.05, (255, 20, 160, 150), 18),
+                                 (1.02, (255, 90, 210, 170), 9)]:
+            glow = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+            gd = ImageDraw.Draw(glow)
+            gp = [(C + (x - C) * scale, C + (y - C) * scale) for x, y in pts]
+            gd.polygon(gp, fill=col)
+            img = Image.alpha_composite(img, glow.filter(ImageFilter.GaussianBlur(blur)))
         d = ImageDraw.Draw(img)
         d.polygon(pts, fill=(10, 2, 16, 255))
-        d.line(pts + [pts[0]], fill=(255, 45, 175, 255), width=7, joint="curve")
-        d.line(pts + [pts[0]], fill=(255, 150, 220, 220), width=2, joint="curve")
+        # Ring neon berlapis mengikuti bentuk blob, berdenyut bersama bass.
+        for scale, col, wd in [(1.045, (255, 205, 100, 200), 3),
+                               (1.025, (255, 60, 200, 230), 4),
+                               (1.0, (255, 45, 175, 255), 7),
+                               (0.982, (255, 170, 230, 220), 2)]:
+            rp = [(C + (x - C) * scale, C + (y - C) * scale) for x, y in pts]
+            d.line(rp + [rp[0]], fill=col, width=wd, joint="curve")
+        # Sparkle emas-putih di titik-titik tepi blob, bergeser tiap fase.
+        for j in range(0, 160, 10):
+            x, y = pts[(j + phase * 3) % 160]
+            r = 3.0 + 4.5 * lv
+            scol = (255, 220, 130, 235) if (j // 10) % 2 == 0 else (255, 255, 255, 235)
+            d.line([x - r * 2, y, x + r * 2, y], fill=scol, width=2)
+            d.line([x, y - r * 2, x, y + r * 2], fill=scol, width=2)
+            d.ellipse([x - 2, y - 2, x + 2, y + 2], fill=scol)
         # Logo pulse/zoom halus mengikuti bass (kuantisasi 40 level).
         ls = int(416 * (1 + 0.055 * lv))
         logo = logo_src.resize((ls, ls), Image.LANCZOS)
