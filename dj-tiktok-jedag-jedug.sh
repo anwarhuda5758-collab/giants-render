@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# dj-tiktok-jedag-jedug.sh — DJ TikTok Terbaru 2026 visual JEDAG JEDUG GEMERLAP FANTASTIS
+# dj-tiktok-jedag-jedug.sh — DJ TikTok Terbaru 2026 visual JEDAG JEDUG KUAT GEMERLAP FANTASTIS
 # (ATM referensi Anwar, dimodifikasi): logo lingkaran besar di tengah,
 # blob waveform pink/magenta berdenyut mengikuti bass mengelilingi logo,
 # latar gelap dramatis magenta. GEMERLAP: partikel sparkle emas-pink
@@ -26,6 +26,10 @@ COVER_SIZE="${COVER_SIZE:-548326}"
 COVER_SHA256="${COVER_SHA256:-6822476c8b7925760ce36a89ecc7af5db5fa50ce13f7bd2fc24aff446a0de5f3}"
 SEG_START="${SEG_START:-0}"
 DUR="${DUR:-1918}"
+GLOBAL_DUR="${GLOBAL_DUR:-1918}"
+SEGMENT_MODE="${SEGMENT_MODE:-0}"
+OUT_NAME="${OUT_NAME:-dj-tiktok-terbaru-2026}"
+NO_PAKET="${NO_PAKET:-0}"
 FPS="${FPS:-24}"
 WORK="${WORK:-$PWD/work-dj-jedag}"
 OUT="${OUT:-$PWD/output}"
@@ -39,10 +43,10 @@ package_output() {
   {
     echo "exit_code=$rc"
     echo "stage_terakhir=$STAGE"
-    echo "dj_tiktok_jedag_jedug_gemerlap_fantastis sparkle_emas_pink lens_flare ring_neon_berlapis sinar_berputar glow_blob bokeh_hidup hue_bergeser blob_pink_bass logo_lingkaran_senja dur=${DUR}s seg_start=${SEG_START} sumber=2012.016s senyap_akhir_96.7s_dipotong 1280x720 loudnorm=-14LUFS/TP-1.5 tanpa_pitch"
+    echo "dj_tiktok_jedag_jedug_kuat_gemerlap_fantastis blob_amplitudo_besar logo_pulse_besar flash_bass ring_meledak sparkle_menyembur sparkle_emas_pink lens_flare ring_neon_berlapis sinar_berputar glow_blob bokeh_hidup hue_bergeser blob_pink_bass logo_lingkaran_senja dur=${DUR}s seg_start=${SEG_START} sumber=2012.016s senyap_akhir_96.7s_dipotong 1280x720 loudnorm=-14LUFS/TP-1.5 tanpa_pitch"
     echo "elapsed_detik=$(( $(date +%s) - START_TS ))"
   } > "$OUT/STATUS.txt"
-  rm -f "$OUT/dj-jedag-paket.mp4" "$OUT/dj-tiktok-terbaru-2026.mp4"
+  rm -f "$OUT/dj-jedag-paket.mp4" "$OUT/$OUT_NAME.mp4"
   (cd "$OUT" && sha256sum -- * > SHA256SUMS.txt) 2>/dev/null
   tmp_mp4="$(mktemp --suffix=.mp4)"; tmp_zip="$(mktemp --suffix=.zip)"
   if command -v ffmpeg >/dev/null 2>&1; then
@@ -61,9 +65,11 @@ with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
             z.write(path, name)
 PYEOF
   if [ -s "$WORK/dj-final.mp4" ]; then
-    cp "$WORK/dj-final.mp4" "$OUT/dj-tiktok-terbaru-2026.mp4"
+    cp "$WORK/dj-final.mp4" "$OUT/$OUT_NAME.mp4"
   fi
-  cat "$tmp_mp4" "$tmp_zip" > "$OUT/dj-jedag-paket.mp4"
+  if [ "$NO_PAKET" != "1" ]; then
+    cat "$tmp_mp4" "$tmp_zip" > "$OUT/dj-jedag-paket.mp4"
+  fi
   rm -f "$tmp_mp4" "$tmp_zip"
   ls -lh "$OUT" || true
 }
@@ -98,7 +104,7 @@ for cand in /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf \
   [ -f "$cand" ] && { FONT="$cand"; break; }
 done
 [ -n "$FONT" ] || { echo "ERROR font bold tidak ditemukan di runner" >&2; exit 1; }
-export FONT WORK DUR SEG_START FPS
+export FONT WORK DUR SEG_START FPS GLOBAL_DUR SEGMENT_MODE
 ffmpeg -version | awk "NR==1"
 log "Cek awal OK: DJ jedag jedug ${DUR}s 1280x720 ${FPS}fps, font $FONT"
 
@@ -300,21 +306,30 @@ stage "render-jedag"
 # dan mem-pipe rawvideo RGBA ke ffmpeg; ffmpeg menyusun bg + blob + teks
 # + progress bar + audio loudnorm.
 END_LABEL="$(printf '%d\\:%02d' $((DUR / 60)) $((DUR % 60)))"
-FILTER="[1:v]fps=${FPS},setsar=1,hue=h='24*sin(t/47)':s=1.18,"
-FILTER+="eq=saturation='1.12+0.14*sin(t/3.1)':eval=frame[bg];"
-FILTER+="[2:v]fps=${FPS},rotate=a='t*0.055':ow=720:oh=720:c=none[rays];"
+GT="(t+${SEG_START})"
+FILTER="[1:v]fps=${FPS},scale=1408:792,crop=1280:720:x='64+22*sin(${GT}*2.3)':y='36+13*cos(${GT}*2.9)',setsar=1,hue=h='24*sin(${GT}/47)':s=1.18,"
+FILTER+="eq=saturation='1.14+0.30*abs(sin(${GT}*2.3))':eval=frame[bg];"
+FILTER+="[2:v]fps=${FPS},rotate=a='${GT}*0.055':ow=720:oh=720:c=none[rays];"
 FILTER+="[bg][rays]overlay=x=280:y=0:shortest=1[b0];"
-FILTER+="[3:v]fps=${FPS},crop=1280:720:x='110+90*sin(t/31)':y='65+45*cos(t/37)'[bok];"
+FILTER+="[3:v]fps=${FPS},crop=1280:720:x='110+90*sin(${GT}/31)':y='65+45*cos(${GT}/37)'[bok];"
 FILTER+="[b0][bok]overlay=x=0:y=0:shortest=1[b1];"
 FILTER+="[b1][0:v]overlay=x=280:y=0:shortest=1[b2];"
 FILTER+="[4:v]fps=${FPS},setsar=1[spark];"
 FILTER+="[b2][spark]overlay=x=0:y=0:shortest=1[b3];"
 FILTER+="[b3][5:v]overlay=x=0:y=0:shortest=1,"
 FILTER+="drawbox=x=190:y=712:w=900:h=6:color=white@0.30:t=fill,"
-FILTER+="drawbox=x=190:y=712:w='900*min(t/${DUR},1)':h=6:color=0xFF2DAA:t=fill,"
+FILTER+="drawbox=x=190:y=712:w='900*min(${GT}/${GLOBAL_DUR},1)':h=6:color=0xFF2DAA:t=fill,"
 FILTER+="format=yuv420p,setsar=1[vout];"
-FILTER+="[6:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
-FILTER+="afade=t=in:st=0:d=0.5,afade=t=out:st=$((DUR - 1)):d=0.5[aout]"
+if [ "$SEGMENT_MODE" = "1" ]; then
+  # Segmen paralel: audio mentah, loudnorm sekali di tahap gabung akhir.
+  FILTER+="[6:a]aresample=48000"
+  [ "$SEG_START" = "0" ] && FILTER+=",afade=t=in:st=0:d=0.5"
+  [ $((SEG_START + DUR)) -ge "$GLOBAL_DUR" ] && FILTER+=",afade=t=out:st=$((DUR - 1)):d=0.5"
+  FILTER+="[aout]"
+else
+  FILTER+="[6:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
+  FILTER+="afade=t=in:st=0:d=0.5,afade=t=out:st=$((DUR - 1)):d=0.5[aout]"
+fi
 log "Render jedag jedug GEMERLAP ${DUR}s ${FPS}fps CRF20 (blob bass + sparkle + rays + bokeh)..."
 python3 - <<'PYEOF' | ffmpeg -y -v error -stats \
   -f rawvideo -pix_fmt rgba -s 720x720 -r "$FPS" -i - \
@@ -336,24 +351,26 @@ SEG = float(os.environ["SEG_START"]); FPS = int(os.environ["FPS"])
 FRAMES = DUR * FPS
 
 # Envelope bass: bandpass ~90Hz, mono 8kHz, RMS per frame.
-cmd = ["ffmpeg", "-v", "error", "-ss", str(SEG), "-t", str(DUR),
+WARM = min(2.0, SEG)  # pemanasan envelope 2 detik sebelum segmen
+cmd = ["ffmpeg", "-v", "error", "-ss", str(SEG - WARM), "-t", str(DUR + WARM),
        "-i", os.environ["AUDIO"],
        "-af", "bandpass=f=90:width_type=o:width=1.2,aresample=8000",
        "-ac", "1", "-f", "s16le", "-"]
 raw = subprocess.run(cmd, capture_output=True, check=True).stdout
 samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
 spf = 8000 // FPS
-n = min(FRAMES, len(samples) // spf)
+warm_frames = int(WARM * FPS)
+n = min(FRAMES + warm_frames, len(samples) // spf)
 rms = np.sqrt(np.mean(samples[:n * spf].reshape(n, spf) ** 2, axis=1))
-env = np.zeros(FRAMES, dtype=np.float32); env[:n] = rms
-ref = np.percentile(env[env > 0], 92) if np.any(env > 0) else 1.0
-env = np.clip(env / max(ref, 1e-6), 0, 1)
+env = np.zeros(FRAMES + warm_frames, dtype=np.float32); env[:n] = rms
+ref = np.percentile(env[env > 0], 85) if np.any(env > 0) else 1.0
+env = np.clip(env / max(ref, 1e-6), 0, 1) ** 0.75  # kurva punch: bass sedang ikut menghentak
 # Attack cepat, release halus supaya jedag terasa menghentak lalu turun.
 smooth = np.zeros_like(env); cur = 0.0
 for i, v in enumerate(env):
-    cur = v if v > cur else cur * 0.72 + v * 0.28
+    cur = v if v > cur else cur * 0.58 + v * 0.42  # attack instan, release lebih cepat tapi halus
     smooth[i] = cur
-env = smooth
+env = smooth[warm_frames:warm_frames + FRAMES]
 print(f"envelope bass OK: {FRAMES} frame, ref92={ref:.4f}, "
       f"mean={env.mean():.3f} max={env.max():.3f}", file=sys.stderr)
 
@@ -369,9 +386,9 @@ for level in range(40):
         pts = []
         for k in range(160):
             th = k / 160.0 * 2 * math.pi
-            wob = (0.055 * math.sin(3 * th + ph) + 0.040 * math.sin(5 * th - ph * 1.7)
-                   + 0.025 * math.sin(8 * th + ph * 2.3)) * (0.35 + lv)
-            r = 228 + 46 * lv + 228 * wob
+            wob = (0.085 * math.sin(3 * th + ph) + 0.062 * math.sin(5 * th - ph * 1.7)
+                   + 0.038 * math.sin(8 * th + ph * 2.3)) * (0.30 + 1.25 * lv)
+            r = 212 + 92 * lv + 212 * wob
             pts.append((C + r * math.cos(th), C + r * math.sin(th)))
         # Glow berlapis emas luar + pink dalam, makin bercahaya saat bass naik.
         for scale, col, blur in [(1.10, (255, 180, 60, 90), 30),
@@ -399,8 +416,31 @@ for level in range(40):
             d.line([x - r * 2, y, x + r * 2, y], fill=scol, width=2)
             d.line([x, y - r * 2, x, y + r * 2], fill=scol, width=2)
             d.ellipse([x - 2, y - 2, x + 2, y + 2], fill=scol)
-        # Logo pulse/zoom halus mengikuti bass (kuantisasi 40 level).
-        ls = int(416 * (1 + 0.055 * lv))
+        # Flash cahaya singkat saat bass menghantam (lv tinggi saja).
+        if lv > 0.45:
+            fa = int((lv - 0.45) / 0.55 * 85)
+            flash = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+            fd = ImageDraw.Draw(flash)
+            fd.ellipse([C - 330, C - 330, C + 330, C + 330], fill=(255, 190, 230, fa))
+            img = Image.alpha_composite(img, flash.filter(ImageFilter.GaussianBlur(90)))
+            d = ImageDraw.Draw(img)
+        # Ring neon meledak keluar saat drop + sparkle menyembur radial.
+        for scale, col, wd in [(1.10 + 0.16 * lv, (255, 80, 210, int(60 + 170 * lv)), 5),
+                               (1.20 + 0.24 * lv, (255, 205, 100, int(30 + 130 * lv)), 3)]:
+            rp = [(C + (x - C) * scale, C + (y - C) * scale) for x, y in pts]
+            d.line(rp + [rp[0]], fill=col, width=wd, joint="curve")
+        if lv > 0.35:
+            for j in range(0, 160, 8):
+                x, y = pts[(j + phase * 5) % 160]
+                dx, dy = x - C, y - C
+                ln = 18 + 70 * lv
+                norm = max(1.0, math.hypot(dx, dy))
+                x2, y2 = x + dx / norm * ln, y + dy / norm * ln
+                scol = (255, 224, 140, int(120 + 120 * lv)) if (j // 8) % 2 == 0 else (255, 150, 225, int(120 + 120 * lv))
+                d.line([x, y, x2, y2], fill=scol, width=3)
+                d.ellipse([x2 - 3, y2 - 3, x2 + 3, y2 + 3], fill=scol)
+        # Logo pulse/zoom besar mengikuti bass (kuantisasi 40 level).
+        ls = int(398 * (1 + 0.15 * lv))
         logo = logo_src.resize((ls, ls), Image.LANCZOS)
         img.alpha_composite(logo, (C - ls // 2, C - ls // 2))
         sprites[(level, phase)] = img.tobytes()
@@ -409,7 +449,7 @@ print("sprite blob OK: 320 varian level x fase", file=sys.stderr)
 out = sys.stdout.buffer
 for i in range(FRAMES):
     level = int(min(39, max(0, round(float(env[i]) * 39))))
-    phase = (i // 3) % 8
+    phase = ((int(SEG * FPS) + i) // 3) % 8  # fase gelombang kontinu global
     out.write(sprites[(level, phase)])
 out.flush()
 print(f"frame jedag terkirim: {FRAMES}", file=sys.stderr)
@@ -437,4 +477,4 @@ ffmpeg -i "$WORK/dj-final.mp4" -af volumedetect -f null - 2>&1 | \
   grep -E 'mean_volume|max_volume' > "$OUT/qc-dj-jedag.txt" || true
 echo "durasi=${ODUR}s ukuran=${OSIZE} 1280x720" >> "$OUT/qc-dj-jedag.txt"
 cat "$OUT/qc-dj-jedag.txt"
-log "SELESAI DJ JEDAG: output/dj-tiktok-terbaru-2026.mp4 (${ODUR}s, ${OSIZE} byte)"
+log "SELESAI DJ JEDAG: output/$OUT_NAME.mp4 (${ODUR}s, ${OSIZE} byte)"
