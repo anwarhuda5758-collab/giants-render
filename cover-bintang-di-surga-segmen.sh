@@ -5,7 +5,7 @@
 # workflow Render Pro Paralel (matrix daftar, max-parallel 6).
 # Segmen ditentukan env NAMA dari workflow (bintang-seg1..3):
 #   seg1 0-73,04s | seg2 73,04-146,04s | seg3 146,04-219,04s
-# Tiap job: Demucs+RVC pitch -2+mix persis B #102+visual senja bergerak
+# Tiap job: Demucs+RVC pitch 0 index 0,90 protect 0,33+mix B revisi+visual senja
 # untuk segmennya, dengan pad konteks 2 detik di kedua sisi (kecuali ujung
 # lagu) supaya sambungan mulus; hasil audio segmen dilebihkan ekor 0,2s
 # untuk crossfade saat gabung. TANPA loudnorm per segmen: mix diturunkan
@@ -205,36 +205,32 @@ if [ "${#CHUNKS[@]}" -gt 1 ]; then
 fi
 echo "Potongan vokal: $(ls "$CHUNK_DIR"/in-*.wav | wc -l)"
 
-stage "transpose-instrumental-turun2"
-INST_TURUN2="$WORK/instrumental-turun2.wav"
-FACTOR="$(awk 'BEGIN{printf "%.16f", 2^(-2/12)}')"
-TEMPO="$(awk 'BEGIN{printf "%.16f", 2^(2/12)}')"
-if ffmpeg -hide_banner -filters 2>/dev/null | grep -q ' rubberband '; then
-  echo "rubberband=pitch=$FACTOR (semitone -2)" > "$WORK/transpose-method.txt"
-  ffmpeg -v error -y -i "$INST" -af "rubberband=pitch=$FACTOR" -ar 44100 -ac 2 -c:a pcm_s16le "$INST_TURUN2"
-else
-  echo "asetrate+atempo semitone -2 factor=$FACTOR tempo=$TEMPO" > "$WORK/transpose-method.txt"
-  ffmpeg -v error -y -i "$INST" -af "asetrate=44100*$FACTOR,aresample=44100,atempo=$TEMPO" -ar 44100 -ac 2 -c:a pcm_s16le "$INST_TURUN2"
-fi
-[ -s "$INST_TURUN2" ] || { echo "ABORT: instrumental transpose kosong"; exit 1; }
-IDUR="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$INST_TURUN2")"
-echo "Transpose -2: $(cat "$WORK/transpose-method.txt") durasi=${IDUR}s target ${PROC_DUR}s"
+stage "instrumental-nada-asli-pitch0"
+# Revisi kemiripan Anwar: pitch RVC 0 (bukan -2) supaya nada pria
+# sumber terbawa apa adanya; instrumental TIDAK ditranspose agar
+# kunci vokal dan musik tetap selaras di nada asli lagu.
+INST_ASLI="$WORK/instrumental-nada-asli.wav"
+echo "tanpa transpose (pitch 0, nada asli)" > "$WORK/transpose-method.txt"
+ffmpeg -v error -y -i "$INST" -ar 44100 -ac 2 -c:a pcm_s16le "$INST_ASLI"
+[ -s "$INST_ASLI" ] || { echo "ABORT: instrumental nada asli kosong"; exit 1; }
+IDUR="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$INST_ASLI")"
+echo "Instrumental pitch 0: $(cat "$WORK/transpose-method.txt") durasi=${IDUR}s target ${PROC_DUR}s"
 awk -v d="$IDUR" -v t="$PROC_DUR" 'BEGIN{diff=d-t; if(diff<0)diff=-diff; exit !(diff<0.5)}' \
-  || { echo "ABORT: durasi transpose menyimpang"; exit 1; }
+  || { echo "ABORT: durasi instrumental menyimpang"; exit 1; }
 
-stage "rvc-inferensi-pitchminus2"
+stage "rvc-inferensi-pitch0-mirip"
 rm -f "$CHUNK_DIR"/out-*.wav
 i=0; total=$(ls "$CHUNK_DIR"/in-*.wav | wc -l)
 for src in "$CHUNK_DIR"/in-*.wav; do
   i=$((i+1)); dst="${src/in-/out-}"
-  echo "RVC pitch -2 $i/$total: $(basename "$src") -> $(basename "$dst")"
+  echo "RVC pitch 0 index 0.90 protect 0.33 $i/$total: $(basename "$src") -> $(basename "$dst")"
   python -m infer.cli \
     --model vocalset-f8-wanita_e16_s832.pth \
-    --pitch -2 \
+    --pitch 0 \
     --f0-method rmvpe \
     --index "$PWD/assets/indices/added_IVF713_Flat_nprobe_1_vocalset-f8-wanita_v2.index" \
-    --index-rate 0.75 \
-    --protect 0.5 \
+    --index-rate 0.90 \
+    --protect 0.33 \
     --rms-mix-rate 0.25 \
     --resample-sr 0 \
     --overwrite \
@@ -248,19 +244,30 @@ ffmpeg -v error -y -f concat -safe 0 -i "$WORK/concat-clone.txt" -c:a pcm_s16le 
 [ -s "$WORK/vokal-clone-melayu-b.wav" ] || { echo "ABORT: vokal clone kosong"; exit 1; }
 ffprobe -v error -show_entries format=duration -of csv=p=0 "$WORK/vokal-clone-melayu-b.wav"
 
-stage "mix-mastering-melayu-b-vokal-naik"
-# Revisi Anwar 19 Des: vokal masih kurang kedengaran. Dari setelan B
-# sebelumnya gain vokal +2 dB (verse -0,5 -> +1,5 dB, chorus +2,4 ->
-# +4,4 dB), musik -1 dB (verse -1,8 -> -2,8 dB, chorus -0,4 -> -1,4 dB),
-# selisih vokal-musik bertambah 3 dB. Sidechain diperkuat halus:
-# threshold 0,03 -> 0,02, ratio 2,5 -> 3,0, attack 20 -> 15 ms,
-# release tetap 300 ms. Ramp volume vokal SESUDAH alimiter supaya
-# kenaikan terdengar dan tidak diratakan limiter; headroom aman karena
-# mix akhir tetap -9 dB pra-mastering. Resonansi dada, vibrato
-# ekspresif, de-esser, lowpass lembut, reverb hangat tidak diubah agar
-# tetap lembut empuk dan artikulasi jelas. Ramp dinamika umum 60-70s.
-ffmpeg -v error -y -i "$INST_TURUN2" -i "$WORK/vokal-clone-melayu-b.wav" \
-  -filter_complex "[1:a]aresample=48000,highpass=f=70,lowshelf=f=160:t=q:w=0.7:g=2.5,equalizer=f=250:t=q:w=0.9:g=1.8,equalizer=f=400:t=q:w=1:g=1.2,equalizer=f=600:t=q:w=1:g=0.7,vibrato=f=5.2:d=0.05,asoftclip=type=tanh:threshold=0.90:output=1:param=0.45:oversample=2,acompressor=threshold=-18dB:ratio=1.6:attack=40:release=300:makeup=1.3,deesser=i=0.6:m=0.5:f=0.5,equalizer=f=3000:t=q:w=1:g=0.5,lowpass=f=8000:poles=1,aecho=0.8:0.85:75|150:0.19|0.10,alimiter=limit=0.89:level=false:latency=true,volume='pow(10\,if(lt(t+$PROC_START\,60)\,1.5\,if(gt(t+$PROC_START\,70)\,4.4\,1.5+2.9*(t+$PROC_START-60)/10))/20)':eval=frame,asplit=2[v][vsc];[0:a]aresample=48000,volume='pow(10\,if(lt(t+$PROC_START\,60)\,-2.8\,if(gt(t+$PROC_START\,70)\,-1.4\,-2.8+1.4*(t+$PROC_START-60)/10))/20)':eval=frame[i];[i][vsc]sidechaincompress=threshold=0.02:ratio=3.0:attack=15:release=300:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,volume=-9dB,asetpts=N/SR/TB,atrim=$PAD_LEFT:$(python3 -c "print($PAD_LEFT+$SEG_DUR+$TAIL)"),asetpts=N/SR/TB[a]" \
+stage "mix-anti-karaoke-menyatu"
+# Revisi Anwar 19 Des (gabungan tiga keluhan): kurang kedengaran,
+# kurang mirip, dan kayak karaokean (vokal tempelan di atas minus-one).
+# 1) Kedengaran: gain vokal +2 dB dari B lama (verse +1,5, chorus
+#    +4,4 dB, ramp sesudah alimiter). Musik TIDAK diturunkan penuh:
+#    hanya -0,5 dB dari B lama (verse -2,3, chorus -0,9 dB) supaya
+#    tetap penuh; selisih vokal-musik tetap bertambah 2,5 dB.
+# 2) Mirip: RVC pitch 0 nada asli, index_rate 0,90, protect 0,33,
+#    plus vokal asli sumber (hasil Demucs) dicampur SANGAT TIPIS
+#    18 dB di bawah clone (verse -16,5, chorus -13,6 dB) untuk badan
+#    dan kemiripan; aman karena pitch clone 0 = nada sumber.
+# 3) Menyatu anti-karaoke: EQ vokal duduk di mix (lowshelf 160Hz
+#    +1,8, 250Hz +1,2, 400Hz +0,6, 600Hz +0,5, presence 3kHz +0,8),
+#    reverb wet terpisah selaras ruang musik (bandpass ruang
+#    250-4500Hz, echo 90|180|270ms decay 0,16|0,10|0,06, wet 0,35),
+#    sidechain HALUS saja (threshold 0,025, ratio 2,2, attack 25ms,
+#    release 350ms), lalu GLUE compression bus bersama sesudah amix
+#    (threshold -18dB, ratio 1,8, attack 30ms, release 250ms,
+#    makeup 1,2) supaya vokal dan musik bernapas bersama.
+# Vibrato ekspresif, de-esser, lowpass lembut tetap: lembut empuk,
+# artikulasi jelas. Mix akhir -9 dB pra-mastering, loudnorm sekali
+# di gabungan. Ramp dinamika umum 60-70s.
+ffmpeg -v error -y -i "$INST_ASLI" -i "$WORK/vokal-clone-melayu-b.wav" -i "$VOCALS" \
+  -filter_complex "[1:a]aresample=48000,highpass=f=70,lowshelf=f=160:t=q:w=0.7:g=1.8,equalizer=f=250:t=q:w=0.9:g=1.2,equalizer=f=400:t=q:w=1:g=0.6,equalizer=f=600:t=q:w=1:g=0.5,vibrato=f=5.2:d=0.05,asoftclip=type=tanh:threshold=0.90:output=1:param=0.45:oversample=2,acompressor=threshold=-18dB:ratio=1.6:attack=40:release=300:makeup=1.3,deesser=i=0.6:m=0.5:f=0.5,equalizer=f=3000:t=q:w=1:g=0.8,lowpass=f=8000:poles=1,asplit=2[vdry][vwet0];[vwet0]highpass=f=250,lowpass=f=4500:poles=1,aecho=0.8:0.85:90|180|270:0.16|0.10|0.06,volume=0.35[vwet];[vdry][vwet]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89:level=false:latency=true,volume='pow(10\,if(lt(t+$PROC_START\,60)\,1.5\,if(gt(t+$PROC_START\,70)\,4.4\,1.5+2.9*(t+$PROC_START-60)/10))/20)':eval=frame,asplit=2[v][vsc];[2:a]aresample=48000,highpass=f=90,lowpass=f=7000:poles=1,volume='pow(10\,if(lt(t+$PROC_START\,60)\,-16.5\,if(gt(t+$PROC_START\,70)\,-13.6\,-16.5+2.9*(t+$PROC_START-60)/10))/20)':eval=frame[orig];[0:a]aresample=48000,volume='pow(10\,if(lt(t+$PROC_START\,60)\,-2.3\,if(gt(t+$PROC_START\,70)\,-0.9\,-2.3+1.4*(t+$PROC_START-60)/10))/20)':eval=frame[i];[i][vsc]sidechaincompress=threshold=0.025:ratio=2.2:attack=25:release=350:makeup=1[iduck];[iduck][v][orig]amix=inputs=3:duration=first:normalize=0,acompressor=threshold=-18dB:ratio=1.8:attack=30:release=250:makeup=1.2,volume=-9dB,asetpts=N/SR/TB,atrim=$PAD_LEFT:$(python3 -c "print($PAD_LEFT+$SEG_DUR+$TAIL)"),asetpts=N/SR/TB[a]" \
   -map "[a]" -ar 48000 "$OUT/bintang-seg$SEG_IDX-mix.wav"
 cp "$OUT/bintang-seg$SEG_IDX-mix.wav" "$WORK/cover-audio-master.wav"
 
@@ -447,7 +454,7 @@ ffmpeg -y -v error -stats \
 
 stage "qc"
 {
-  echo "Segmen $SEG_IDX cover Bintang di Surga pop indo vokal pria Melayu B pitch -2 musik -2 REVISI vokal +2dB musik -1dB sidechain 0.02/3.0/15ms, global $SEG_START +$SEG_DUR dari $TOTAL_DUR, mix -9dB pra-mastering"
+  echo "Segmen $SEG_IDX cover Bintang di Surga pop indo vokal pria Melayu B pitch 0 musik nada asli index_rate 0.90 protect 0.33 REVISI anti-karaoke menyatu: vokal +2dB musik -0.5dB orig -18dB reverb-wet glue-bus sidechain halus 0.025/2.2/25ms, global $SEG_START +$SEG_DUR dari $TOTAL_DUR, mix -9dB pra-mastering"
   echo "transpose: $(cat "$WORK/transpose-method.txt")"
   ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate -of default=noprint_wrappers=1 "$OUT/bintang-seg$SEG_IDX.mp4"
   echo "-- loudnorm terukur audio cover"
