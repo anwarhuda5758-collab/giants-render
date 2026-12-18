@@ -95,6 +95,28 @@
 # diturunkan lagi blend grit verse -26 -> -28 dB, chorus -19 -> -21 dB.
 # Artikulasi tetap jelas lewat protect 0,5 dan jalur bersih di depan.
 # =============================================================================
+# Profil male Melayu (Anwar 2026-12-19): Male Indonesian pop Melayu vocal,
+# deep full-bodied chest resonance, thick warm bass-rich tone, expressive
+# melodic phrasing, flowing legato, Malay ornaments, emotional bends,
+# expressive vibrato, dramatic high notes, heartfelt romantic sadness,
+# strong dynamics, soulful melancholic. Menggantikan arah profil sebelumnya.
+# Batas jujur: timbre dasar model VocalSet f8 wanita; pitch rendah + EQ dada
+# diarahkan ke male deep, hasil akhir dinilai Anwar dari contoh.
+# Dua varian sekunci (vokal dan musik transpose sama):
+#   A contoh-male-melayu-A-pitchminus5-musik-turun5: vokal RVC pitch -5,
+#     instrumental transpose -5 semitone, lebih dalam/gelap.
+#   B contoh-male-melayu-B-pitchminus2-musik-turun2: vokal RVC pitch -2,
+#     instrumental transpose -2 semitone, lebih dekat nada asli/artikulasi.
+# Resonansi dada: lowshelf 160Hz +2.5dB, 250Hz +1.8dB, 400Hz +1.2dB,
+# 600Hz +0.7dB, saturasi hangat tanh threshold 0.90 param 0.45.
+# Vibrato ekspresif 5.2Hz depth 0.05 (naik dari minim 0.02, tidak berlebihan).
+# Dinamika kuat: vokal verse -0.5dB ke chorus +2.4dB, musik verse -1.8dB
+# ke chorus -0.4dB, ramp 22-32s; alimiter 0.89 nada tinggi dramatis tanpa
+# berteriak kasar. Grit rock dihapus agar legato Melayu mengalir lembut.
+# Vokal jelas kedengaran + lembut empuk #101 dipertahankan: sidechain
+# threshold 0.03 ratio 2.5, lowpass bersih 8kHz, presence +0.5dB@3kHz,
+# de-esser i0.6, reverb hangat aecho 75|150ms decay 0.19|0.10.
+# =============================================================================
 set -euo pipefail
 
 MODEL_URL="${MODEL_URL:-https://drive.usercontent.google.com/download?id=11WKtOZ3Ir8lrzCnApPeCzM5s9GdrvidP&export=download&confirm=t}"
@@ -126,7 +148,7 @@ package_output() {
   {
     echo "exit_code=$rc"
     echo "stage_terakhir=$STAGE"
-    echo "seg_start=$SEG_START seg_dur=$SEG_DUR varian=pitch7-musik-naik7,pitch0-nada-asli protect=0.5 index_rate=0.75 f0=rmvpe vibrato-minim=5.5Hz-depth0.02-nada-lurus kedengaran-lembut-dari-100=vokal-naik~1.5dB-musik-turun-halus dinamika=verse0.0dB-ke-chorus+1.9dB-ramp22-32s-chorus-di30s musik=verse-1.6dB-ke-chorus-0.6dB selisih-vokal-musik=verse1.6dB-chorus2.5dB sidechain=threshold0.03-ratio2.5-attack20ms-release300ms kompresor-ratio1.4-attack50ms-release300ms alimiter-vokal0.89 empuk-lembut=bulat-lowshelf200Hz+1.8dB,300Hz+1.0dB,600Hz+0.7dB,saturasi-tanh-threshold0.95-param0.35,presence3.5kHz+0.3dB,lowpass1kutub8.5kHz nasal-sangat-tipis=1000Hz+0.15dB-Q1.2,1200Hz+0.1dB-Q1.4 artikulasi=protect0.5-jelas-santai serak-sangat-tipis=grit-paralel-mid350-3200Hz,1800Hz+0.7dB,predrive+2dB,tanh-threshold0.65-param0.8-oversample4-output0.6,2800Hz+0.4dB,blend-verse-28dB-ke-chorus-21dB-ramp22-32s reverb-hangat=aecho65|130ms-decay0.17|0.09"
+    echo "seg_start=$SEG_START seg_dur=$SEG_DUR profil=male-indonesian-pop-melayu-deep-chest varian=A-pitch-5-musik-turun5,B-pitch-2-musik-turun2 protect=0.5 index_rate=0.75 f0=rmvpe batas=timbre-dasar-f8-wanita-pitch+EQ-diarahkan-male-deep chest=lowshelf160Hz+2.5dB,250Hz+1.8dB,400Hz+1.2dB,600Hz+0.7dB,saturasi-tanh-threshold0.90-param0.45 vibrato-ekspresif=5.2Hz-depth0.05 dinamika-kuat=vokal-verse-0.5dB-ke-chorus+2.4dB,musik-verse-1.8dB-ke-chorus-0.4dB-ramp22-32s sidechain=threshold0.03-ratio2.5-attack20ms-release300ms kompresor-ratio1.6-attack40ms-release300ms alimiter0.89 lembut-empuk=lowpass8kHz,presence3kHz+0.5dB,deesser-i0.6,reverb-aecho75|150ms-decay0.19|0.10 grit-rock=dihapus-legato"
     echo "elapsed_detik=$(( $(date +%s) - START_TS ))"
   } > "$OUT/STATUS.txt"
   rm -f "$OUT/uji-cover-vocalset-negoro.mp4"
@@ -271,42 +293,35 @@ if [ "${#CHUNKS[@]}" -gt 1 ]; then
 fi
 echo "Potongan vokal: $(ls "$CHUNK_DIR"/in-*.wav | wc -l)"
 
-# ---- Transpose instrumental +7 semitone untuk varian A --------------------
-# Kunci vokal +7 harus ketemu kunci musik +7. Tempo dijaga tetap:
-# rubberband=pitch=2^(7/12) bila filter tersedia di ffmpeg runner; bila
-# tidak, asetrate menaikkan nada sekaligus memendekkan durasi, lalu atempo
-# kompensasi 1/2^(7/12) mengembalikan durasi. Durasi hasil dibuktikan
-# tetap SEG_DUR detik sebelum dipakai.
-stage "transpose-instrumental+7"
-PITCH_FACTOR="1.4983070768766815"   # 2^(7/12)
-TEMPO_COMP="0.6674199270850172"     # 1 / 2^(7/12)
-INST_NAIK7="$WORK/instrumental-naik7.wav"
-if ffmpeg -hide_banner -filters 2>/dev/null | grep -q ' rubberband '; then
-  TRANSPOSE_METHOD="rubberband=pitch=$PITCH_FACTOR"
-  ffmpeg -v error -y -i "$INST" -af "rubberband=pitch=$PITCH_FACTOR" \
-    -ar 44100 -ac 2 -c:a pcm_s16le "$INST_NAIK7"
-else
-  TRANSPOSE_METHOD="asetrate+atempo (rubberband tidak tersedia)"
-  ffmpeg -v error -y -i "$INST" \
-    -af "asetrate=44100*$PITCH_FACTOR,aresample=44100,atempo=$TEMPO_COMP" \
-    -ar 44100 -ac 2 -c:a pcm_s16le "$INST_NAIK7"
-fi
-[ -s "$INST_NAIK7" ] || { echo "ABORT: instrumental transpose +7 kosong"; exit 1; }
-INST_DUR="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$INST_NAIK7")"
-echo "Transpose instrumental: metode=$TRANSPOSE_METHOD durasi=${INST_DUR}s (target ${SEG_DUR}s)"
-awk -v d="$INST_DUR" -v t="$SEG_DUR" 'BEGIN{diff=d-t; if(diff<0)diff=-diff; exit !(diff<0.5)}' \
-  || { echo "ABORT: durasi instrumental transpose ${INST_DUR}s menyimpang dari ${SEG_DUR}s"; exit 1; }
-echo "$TRANSPOSE_METHOD durasi=${INST_DUR}s" > "$WORK/transpose-method.txt"
+# ---- Transpose instrumental mengikuti pitch vokal tiap varian -------------
+# Kunci vokal dan musik selalu sama. Tempo tetap: rubberband bila tersedia,
+# bila tidak asetrate+atempo kompensasi. Durasi dibuktikan tetap SEG_DUR.
+transpose_inst() { # semitone outfile
+  local semi="$1" out="$2" factor tempo
+  factor="$(awk -v s="$semi" 'BEGIN{printf "%.16f", 2^(s/12)}')"
+  tempo="$(awk -v s="$semi" 'BEGIN{printf "%.16f", 2^(-s/12)}')"
+  if ffmpeg -hide_banner -filters 2>/dev/null | grep -q ' rubberband '; then
+    echo "rubberband=pitch=$factor (semitone $semi)" > "$WORK/transpose-method-$semi.txt"
+    ffmpeg -v error -y -i "$INST" -af "rubberband=pitch=$factor" -ar 44100 -ac 2 -c:a pcm_s16le "$out"
+  else
+    echo "asetrate+atempo semitone $semi factor=$factor tempo=$tempo" > "$WORK/transpose-method-$semi.txt"
+    ffmpeg -v error -y -i "$INST" -af "asetrate=44100*$factor,aresample=44100,atempo=$tempo" -ar 44100 -ac 2 -c:a pcm_s16le "$out"
+  fi
+  [ -s "$out" ] || { echo "ABORT: instrumental transpose $semi kosong"; exit 1; }
+  local d; d="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$out")"
+  echo "Transpose instrumental semitone $semi: $(cat "$WORK/transpose-method-$semi.txt") durasi=${d}s target ${SEG_DUR}s"
+  awk -v d="$d" -v t="$SEG_DUR" 'BEGIN{diff=d-t; if(diff<0)diff=-diff; exit !(diff<0.5)}' || { echo "ABORT: durasi transpose $semi ${d}s menyimpang"; exit 1; }
+}
+stage "transpose-instrumental-male-melayu"
+INST_TURUN5="$WORK/instrumental-turun5.wav"; INST_TURUN2="$WORK/instrumental-turun2.wav"
+transpose_inst -5 "$INST_TURUN5"
+transpose_inst -2 "$INST_TURUN2"
+cat "$WORK/transpose-method--5.txt" "$WORK/transpose-method--2.txt" > "$WORK/transpose-method.txt" 2>/dev/null || true
 
-# Dua varian: "pitch label file_instrumental"
-for SPEC in "7 pitch7-musik-naik7 $INST_NAIK7" "0 pitch0-nada-asli $INST"; do
+for SPEC in "-5 male-melayu-A-pitchminus5-musik-turun5 $INST_TURUN5" "-2 male-melayu-B-pitchminus2-musik-turun2 $INST_TURUN2"; do
   set -- $SPEC
   PITCH="$1"; LABEL="$2"; INST_USE="$3"
   stage "rvc-inferensi-$LABEL"
-  # CLI resmi commit terpin: python -m infer.cli dari root repo RVC.
-  # Argumen terbukti dari infer/cli.py + tsukuyomi-3-inferensi.sh.
-  # Tidak ada --device/--is_half/--filter_radius di CLI ini; device CPU
-  # dipilih otomatis configs/config.py saat CUDA tidak ada.
   rm -f "$CHUNK_DIR"/out-*.wav
   i=0; total=$(ls "$CHUNK_DIR"/in-*.wav | wc -l)
   for src in "$CHUNK_DIR"/in-*.wav; do
@@ -328,10 +343,9 @@ for SPEC in "7 pitch7-musik-naik7 $INST_NAIK7" "0 pitch0-nada-asli $INST"; do
   done
   : > "$WORK/concat-$LABEL.txt"
   for f in "$CHUNK_DIR"/out-*.wav; do echo "file '$f'" >> "$WORK/concat-$LABEL.txt"; done
-  ffmpeg -v error -y -f concat -safe 0 -i "$WORK/concat-$LABEL.txt" \
-    -c:a pcm_s16le "$WORK/vokal-clone+$PITCH.wav"
-  [ -s "$WORK/vokal-clone+$PITCH.wav" ] || { echo "ABORT: vokal clone $LABEL kosong"; exit 1; }
-  ffprobe -v error -show_entries format=duration -of csv=p=0 "$WORK/vokal-clone+$PITCH.wav"
+  ffmpeg -v error -y -f concat -safe 0 -i "$WORK/concat-$LABEL.txt" -c:a pcm_s16le "$WORK/vokal-clone-$LABEL.wav"
+  [ -s "$WORK/vokal-clone-$LABEL.wav" ] || { echo "ABORT: vokal clone $LABEL kosong"; exit 1; }
+  ffprobe -v error -show_entries format=duration -of csv=p=0 "$WORK/vokal-clone-$LABEL.wav"
 
   stage "mix-mastering-$LABEL"
   # Perbaikan keluhan Anwar (nada fals, vokal kalah musik, kurang lembut):
@@ -386,26 +400,26 @@ for SPEC in "7 pitch7-musik-naik7 $INST_NAIK7" "0 pitch0-nada-asli $INST"; do
   # Mastering akhir loudnorm -14 LUFS / TP -1,5. Guard durasi
   # asetpts+apad+atrim setelah loudnorm memastikan hasil tepat SEG_DUR
   # detik (rantai loudnorm/limiter dapat menggeser timestamp ~15 ms).
-  ffmpeg -v error -y -i "$INST_USE" -i "$WORK/vokal-clone+$PITCH.wav" \
-    -filter_complex "[1:a]aresample=48000,highpass=f=80,lowshelf=f=200:t=q:w=0.7:g=1.8,equalizer=f=300:t=q:w=0.9:g=1.0,equalizer=f=600:t=q:w=1:g=0.7,equalizer=f=1000:t=q:w=1.2:g=0.15,equalizer=f=1200:t=q:w=1.4:g=0.1,vibrato=f=5.5:d=0.02,asplit=2[dry][gritsrc];[dry]asoftclip=type=tanh:threshold=0.95:output=1:param=0.35:oversample=2,acompressor=threshold=-18dB:ratio=1.4:attack=50:release=300:makeup=1.2,deesser=i=0.6:m=0.5:f=0.5,equalizer=f=3500:t=q:w=1:g=0.3,lowpass=f=8500:poles=1[dryv];[gritsrc]highpass=f=350,lowpass=f=3200,equalizer=f=1800:t=q:w=0.9:g=0.7,volume=2dB,asoftclip=type=tanh:threshold=0.65:output=0.6:param=0.8:oversample=4,equalizer=f=2800:t=q:w=1:g=0.4,volume='pow(10\,if(lt(t\,22)\,-28\,if(gt(t\,32)\,-21\,-28+7*(t-22)/10))/20)':eval=frame[grit];[dryv][grit]amix=inputs=2:duration=first:normalize=0,aecho=0.8:0.85:65|130:0.17|0.09,volume='pow(10\,if(lt(t\,22)\,0\,if(gt(t\,32)\,1.9\,1.9*(t-22)/10))/20)':eval=frame,alimiter=limit=0.89:level=false:latency=true,asplit=2[v][vsc];[0:a]aresample=48000,volume='pow(10\,if(lt(t\,22)\,-1.6\,if(gt(t\,32)\,-0.6\,-1.6+1*(t-22)/10))/20)':eval=frame[i];[i][vsc]sidechaincompress=threshold=0.03:ratio=2.5:attack=20:release=300:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,asetpts=N/SR/TB,apad=whole_dur=$SEG_DUR,atrim=0:$SEG_DUR[a]" \
+  ffmpeg -v error -y -i "$INST_USE" -i "$WORK/vokal-clone-$LABEL.wav" \
+    -filter_complex "[1:a]aresample=48000,highpass=f=70,lowshelf=f=160:t=q:w=0.7:g=2.5,equalizer=f=250:t=q:w=0.9:g=1.8,equalizer=f=400:t=q:w=1:g=1.2,equalizer=f=600:t=q:w=1:g=0.7,vibrato=f=5.2:d=0.05,asoftclip=type=tanh:threshold=0.90:output=1:param=0.45:oversample=2,acompressor=threshold=-18dB:ratio=1.6:attack=40:release=300:makeup=1.3,deesser=i=0.6:m=0.5:f=0.5,equalizer=f=3000:t=q:w=1:g=0.5,lowpass=f=8000:poles=1,aecho=0.8:0.85:75|150:0.19|0.10,volume='pow(10\,if(lt(t\,22)\,-0.5\,if(gt(t\,32)\,2.4\,-0.5+2.9*(t-22)/10))/20)':eval=frame,alimiter=limit=0.89:level=false:latency=true,asplit=2[v][vsc];[0:a]aresample=48000,volume='pow(10\,if(lt(t\,22)\,-1.8\,if(gt(t\,32)\,-0.4\,-1.8+1.4*(t-22)/10))/20)':eval=frame[i];[i][vsc]sidechaincompress=threshold=0.03:ratio=2.5:attack=20:release=300:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,asetpts=N/SR/TB,apad=whole_dur=$SEG_DUR,atrim=0:$SEG_DUR[a]" \
     -map "[a]" -ar 48000 "$OUT/contoh-$LABEL.wav"
   ffmpeg -v error -y -i "$OUT/contoh-$LABEL.wav" \
     -codec:a libmp3lame -b:a 320k "$OUT/contoh-$LABEL.mp3"
 done
-cp "$WORK/vokal-clone+7.wav" "$OUT/vokal-clone+7.wav"
-cp "$WORK/vokal-clone+0.wav" "$OUT/vokal-clone+0.wav"
+cp "$WORK/vokal-clone-male-melayu-A-pitchminus5-musik-turun5.wav" "$OUT/vokal-clone-male-melayu-A-pitchminus5.wav"
+cp "$WORK/vokal-clone-male-melayu-B-pitchminus2-musik-turun2.wav" "$OUT/vokal-clone-male-melayu-B-pitchminus2.wav"
 
 stage "qc"
 {
   echo "Uji cover clone VocalSet f8 e16 x Negoro Angin verse-chorus ${SEG_START}-$((SEG_START+SEG_DUR))s (chorus masuk 58s lagu = detik 30 contoh, ramp dinamika 22-32s)"
-  echo "protect=0.5 index_rate=0.75 f0=rmvpe vibrato-minim=5.5Hz-depth0.02-nada-lurus kedengaran-lembut-dari-100=vokal-naik~1.5dB-musik-turun-halus dinamika-vokal=verse0.0dB-ke-chorus+1.9dB-ramp22-32s musik=verse-1.6dB-ke-chorus-0.6dB selisih-vokal-musik=verse1.6dB-chorus2.5dB sidechain=threshold0.03-ratio2.5-attack20ms-release300ms kompresor-ratio1.4-attack50ms-release300ms-threshold-18dB-makeup1.2 alimiter-vokal0.89 empuk-lembut=bulat-lowshelf200Hz+1.8dB+300Hz+1.0dB+600Hz+0.7dB+saturasi-tanh-threshold0.95-param0.35 nasal-sangat-tipis=1000Hz+0.15dB-Q1.2+1200Hz+0.1dB-Q1.4 artikulasi=protect0.5-jelas-santai presence-halus=+0.3dB@3.5kHz lowpass-bersih=1kutub8.5kHz deesser-i0.6 reverb-hangat=aecho65|130ms-decay0.17|0.09 serak-sangat-tipis=grit-paralel-mid350-3200Hz+1800Hz+0.7dB-Q0.9+predrive+2dB+tanh-threshold0.65-param0.8-oversample4-output0.6+2800Hz+0.4dB-Q1+blend-verse-28dB-ke-chorus-21dB-ramp22-32s loudnorm=-14LUFS/TP-1.5"
-  echo "transpose instrumental varian A: $(cat "$WORK/transpose-method.txt" 2>/dev/null || echo tidak tercatat)"
+  echo "profil=male-indonesian-pop-melayu-deep-chest-bass-warm-legato-ornamen-melayu-bend-emosional-vibrato-ekspresif-dinamika-kuat-sedih-romantis batas=timbre-dasar-f8-wanita protect=0.5 index_rate=0.75 f0=rmvpe chest=lowshelf160Hz+2.5dB+250Hz+1.8dB+400Hz+1.2dB+600Hz+0.7dB+saturasi-tanh-threshold0.90-param0.45 vibrato=5.2Hz-depth0.05 dinamika=vokal-verse-0.5dB-ke-chorus+2.4dB-musik-verse-1.8dB-ke-chorus-0.4dB-ramp22-32s sidechain=threshold0.03-ratio2.5 kompresor=ratio1.6-attack40ms-release300ms alimiter0.89 lembut=lowpass8kHz+presence3kHz+0.5dB+deesser-i0.6+reverb75|150ms-decay0.19|0.10 grit=dihapus loudnorm=-14LUFS/TP-1.5"
+  echo "transpose instrumental varian A/B: $(cat "$WORK/transpose-method.txt" 2>/dev/null || echo tidak tercatat)"
   echo "-- keseimbangan vokal vs musik (volumedetect)"
-  for f in "$WORK/vokal-clone+7.wav" "$WORK/vokal-clone+0.wav" "$INST_NAIK7" "$INST"; do
+  for f in "$WORK/vokal-clone-male-melayu-A-pitchminus5-musik-turun5.wav" "$WORK/vokal-clone-male-melayu-B-pitchminus2-musik-turun2.wav" "$INST_TURUN5" "$INST_TURUN2"; do
     echo "   $(basename "$f")"
     ffmpeg -i "$f" -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume' | sed 's/^/   /'
   done
-  for LABEL in pitch7-musik-naik7 pitch0-nada-asli; do
+  for LABEL in male-melayu-A-pitchminus5-musik-turun5 male-melayu-B-pitchminus2-musik-turun2; do
     echo "-- contoh-$LABEL.mp3"
     ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 "$OUT/contoh-$LABEL.mp3"
     ffmpeg -i "$OUT/contoh-$LABEL.mp3" -af loudnorm=print_format=json -f null - 2>&1 | tail -n 15
