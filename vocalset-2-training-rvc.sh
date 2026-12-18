@@ -315,10 +315,25 @@ echo "== Ekstraksi fitur selesai =="
 python3 - "$EXP_NAME" <<'PYEOF'
 import os, random, shutil, sys
 exp = sys.argv[1]; base = os.path.join("logs", exp)
+# Nama slice TIDAK sama persis antar direktori: 0_gt_wavs "0_0.wav",
+# 3_feature768 "0_0.npy", tapi 2a_f0/2b-f0nsf "0_0.wav.npy" (ekstensi
+# ganda). splitext sekali pada yang terakhir menghasilkan "0_0.wav",
+# sehingga irisan himpunan selalu kosong dan assertion lama selalu gagal
+# walau ekstraksi sukses 206/206 (run #87). Normalisasi: buang semua
+# sufiks .wav/.npy di ekor nama sampai nama slice polosnya.
+def slice_name(fn):
+    for suf in (".wav.npy", ".npy", ".wav"):
+        if fn.endswith(suf):
+            return fn[: -len(suf)]
+    return os.path.splitext(fn)[0]
 names = None
 for d in ("0_gt_wavs", "3_feature768", "2a_f0", "2b-f0nsf"):
-    s = {os.path.splitext(f)[0] for f in os.listdir(os.path.join(base, d))}
+    files = sorted(os.listdir(os.path.join(base, d)))
+    s = {slice_name(f) for f in files}
+    print("diagnostik filelist %s: %d file, %d nama slice, contoh %s"
+          % (d, len(files), len(s), files[:3]))
     names = s if names is None else names & s
+    print("diagnostik filelist irisan sejauh ini: %d slice" % len(names))
 assert names, "Tidak ada slice valid hasil preprocess/ekstraksi"
 lines = []
 for n in sorted(names):
