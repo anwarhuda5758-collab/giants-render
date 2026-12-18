@@ -99,6 +99,34 @@ download_checked() { # url dest size sha256 label
 }
 
 cd "$WORK"
+
+# ---- 1. Preflight RVC SEBELUM unduh model besar -----------------------------
+# Pelajaran Render #90: script lama mencari tools/infer_cli.py / infer_cli.py
+# yang TIDAK ADA di commit terpin ini, dan baru gagal setelah unduh+install.
+# Struktur terbukti di commit 81eed5e (sama dengan training #89 sukses dan
+# tsukuyomi-3-inferensi.sh yang sukses run #41/#43/#44): CLI inferensi adalah
+# infer/cli.py, dipanggil "python -m infer.cli" dari root repo RVC.
+stage "preflight-rvc"
+if [ ! -d rvc/.git ]; then
+  git init -q rvc && cd rvc
+  git remote add origin https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI.git
+  git fetch -q --depth 1 origin "$RVC_COMMIT"
+  git checkout -q FETCH_HEAD
+  cd ..
+fi
+cd rvc
+[ "$(git rev-parse HEAD)" = "$RVC_COMMIT" ] || { echo "ABORT: commit RVC tidak cocok dengan pin $RVC_COMMIT"; exit 1; }
+echo "File inferensi di commit $RVC_COMMIT:"
+ls -l infer/cli.py infer/vc/modules.py infer/vc/pipeline.py infer/hubert.py infer/rmvpe.py 2>&1 || true
+find infer tools -maxdepth 2 -iname '*cli*' -o -maxdepth 2 -iname '*infer*' | sort
+[ -f infer/cli.py ] || { echo "ABORT: infer/cli.py tidak ditemukan di commit $RVC_COMMIT"; ls -R infer tools 2>/dev/null | head -n 60; exit 1; }
+# Buktikan nama argumen CLI dari isi file (tanpa import/menjalankan kode RVC).
+for arg in --model --input --output --pitch --f0-method --index --index-rate --protect --rms-mix-rate --resample-sr --overwrite; do
+  grep -q -- "\"$arg\"" infer/cli.py || { echo "ABORT: argumen $arg tidak ada di infer/cli.py commit ini"; grep -n 'add_argument' infer/cli.py; exit 1; }
+done
+echo "Preflight OK: infer/cli.py ada, argumen --model/--input/--output/--pitch/--f0-method/--index/--index-rate/--protect/--rms-mix-rate/--resample-sr/--overwrite terverifikasi dari isi file."
+cd "$WORK"
+
 stage "unduh-input"
 download_checked "$MODEL_URL" vocalset-f8-wanita_e16_s832.pth "$MODEL_SIZE" "$MODEL_SHA256" "model e16"
 download_checked "$INDEX_URL" added_IVF713_Flat_nprobe_1_vocalset-f8-wanita_v2.index "$INDEX_SIZE" "$INDEX_SHA256" "index"
@@ -112,15 +140,7 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -q --upgrade pip setuptools wheel
 
-if [ ! -d rvc/.git ]; then
-  git init -q rvc && cd rvc
-  git remote add origin https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI.git
-  git fetch -q --depth 1 origin "$RVC_COMMIT"
-  git checkout -q FETCH_HEAD
-  cd ..
-fi
 cd rvc
-[ "$(git rev-parse HEAD)" = "$RVC_COMMIT" ] || { echo "Commit RVC tidak cocok, berhenti."; exit 1; }
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 grep -vE '^--(extra-)?index-url' requirments_cpu_py312.txt > /tmp/req-cpu.txt
 python -m pip install -q -r /tmp/req-cpu.txt \
@@ -128,15 +148,7 @@ python -m pip install -q -r /tmp/req-cpu.txt \
   --extra-index-url https://download.pytorch.org/whl/cpu
 python -m pip install -q "huggingface_hub>=0.24" "demucs>=4.0"
 python -c "import torch; print('torch', torch.__version__, 'cuda?', torch.cuda.is_available())"
-
-# CLI inferensi upstream: lokasi bisa tools/infer_cli.py atau infer_cli.py.
-INFER_CLI=""
-for cand in tools/infer_cli.py infer_cli.py; do
-  [ -f "$cand" ] && INFER_CLI="$cand" && break
-done
-[ -n "$INFER_CLI" ] || { echo "ABORT: infer_cli.py tidak ditemukan di commit ini"; ls; exit 1; }
-echo "infer CLI: $INFER_CLI"
-python "$INFER_CLI" --help | head -n 40
+python -m infer.cli --help | head -n 40
 
 stage "unduh-pretrained"
 mkdir -p assets/weights assets/indices logs
@@ -144,11 +156,19 @@ hf download lj1995/VoiceConversionWebUI --revision "$HF_REVISION" \
   --include "hubert_base/*" --local-dir assets >/dev/null
 hf download lj1995/VoiceConversionWebUI rmvpe.pt --revision "$HF_REVISION" \
   --local-dir assets/rmvpe >/dev/null
-for f in assets/hubert_base/pytorch_model.bin assets/rmvpe/rmvpe.pt; do
-  [ -s "$f" ] || { echo "File pretrained hilang: $f"; exit 1; }
+# infer/hubert.py commit ini memuat HuBERT format Transformers dari
+# assets/hubert_base (butuh config.json), bukan fairseq hubert_base.pt.
+# Pola verifikasi sama dengan vocalset-2-training-rvc.sh yang sukses #89.
+for f in assets/hubert_base/pytorch_model.bin assets/hubert_base/config.json \
+         assets/hubert_base/preprocessor_config.json assets/rmvpe/rmvpe.pt; do
+  [ -s "$f" ] || { echo "ABORT: file pretrained hilang: $f"; ls -R assets/hubert_base assets/rmvpe 2>/dev/null; exit 1; }
 done
 cp "$WORK/vocalset-f8-wanita_e16_s832.pth" assets/weights/
 cp "$WORK/added_IVF713_Flat_nprobe_1_vocalset-f8-wanita_v2.index" assets/indices/
+export weight_root="$PWD/assets/weights"
+export index_root="$PWD/logs"
+export outside_index_root="$PWD/assets/indices"
+export rmvpe_root="$PWD/assets/rmvpe"
 
 stage "potong-reff"
 ffmpeg -v error -y -ss "$SEG_START" -t "$SEG_DUR" -i "$WORK/negoro-angin-asli.mp3" \
@@ -161,23 +181,57 @@ VOCALS="$WORK/separated/htdemucs/reff/vocals.wav"
 INST="$WORK/separated/htdemucs/reff/no_vocals.wav"
 [ -s "$VOCALS" ] && [ -s "$INST" ] || { echo "ABORT: hasil Demucs tidak lengkap"; find "$WORK/separated" -type f; exit 1; }
 
+# Potong vokal per 30 detik untuk inferensi CPU (pola terbukti
+# tsukuyomi-3-inferensi.sh run #41/#43/#44 pada commit RVC yang sama).
+stage "potong-vokal-chunk"
+CHUNK_DIR="$WORK/chunks"; mkdir -p "$CHUNK_DIR"; rm -f "$CHUNK_DIR"/*.wav
+ffmpeg -v error -y -i "$VOCALS" -ac 1 -ar 48000 -c:a pcm_s16le "$WORK/vokal-norm.wav"
+ffmpeg -v error -y -i "$WORK/vokal-norm.wav" -f segment -segment_time 30 \
+  -c:a pcm_s16le "$CHUNK_DIR/in-%03d.wav"
+mapfile -t CHUNKS < <(ls "$CHUNK_DIR"/in-*.wav)
+if [ "${#CHUNKS[@]}" -gt 1 ]; then
+  LAST="${CHUNKS[-1]}"; PREV="${CHUNKS[-2]}"
+  LAST_DUR="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$LAST")"
+  if awk -v d="$LAST_DUR" 'BEGIN{exit !(d<1.5)}'; then
+    printf "file '%s'\nfile '%s'\n" "$PREV" "$LAST" > "$WORK/merge-last.txt"
+    ffmpeg -v error -y -f concat -safe 0 -i "$WORK/merge-last.txt" -c:a pcm_s16le "$WORK/merged.wav"
+    mv "$WORK/merged.wav" "$PREV"; rm -f "$LAST"
+    echo "Potongan terakhir terlalu pendek, digabung ke potongan sebelumnya."
+  fi
+fi
+echo "Potongan vokal: $(ls "$CHUNK_DIR"/in-*.wav | wc -l)"
+
 for PITCH in 7 12; do
   stage "rvc-inferensi-pitch+$PITCH"
-  python "$INFER_CLI" \
-    --f0up_key "$PITCH" \
-    --input_path "$VOCALS" \
-    --index_path "$PWD/assets/indices/added_IVF713_Flat_nprobe_1_vocalset-f8-wanita_v2.index" \
-    --f0method rmvpe \
-    --opt_path "$WORK/vokal-clone+$PITCH.wav" \
-    --model_name vocalset-f8-wanita_e16_s832.pth \
-    --index_rate 0.75 \
-    --device cpu \
-    --is_half False \
-    --filter_radius 3 \
-    --resample_sr 0 \
-    --rms_mix_rate 0.25 \
-    --protect 0.5
+  # CLI resmi commit terpin: python -m infer.cli dari root repo RVC.
+  # Argumen terbukti dari infer/cli.py + tsukuyomi-3-inferensi.sh.
+  # Tidak ada --device/--is_half/--filter_radius di CLI ini; device CPU
+  # dipilih otomatis configs/config.py saat CUDA tidak ada.
+  rm -f "$CHUNK_DIR"/out-*.wav
+  i=0; total=$(ls "$CHUNK_DIR"/in-*.wav | wc -l)
+  for src in "$CHUNK_DIR"/in-*.wav; do
+    i=$((i+1)); dst="${src/in-/out-}"
+    echo "RVC pitch+$PITCH $i/$total: $(basename "$src") -> $(basename "$dst")"
+    python -m infer.cli \
+      --model vocalset-f8-wanita_e16_s832.pth \
+      --pitch "$PITCH" \
+      --f0-method rmvpe \
+      --index "$PWD/assets/indices/added_IVF713_Flat_nprobe_1_vocalset-f8-wanita_v2.index" \
+      --index-rate 0.75 \
+      --protect 0.5 \
+      --rms-mix-rate 0.25 \
+      --resample-sr 0 \
+      --overwrite \
+      --input "$src" \
+      --output "$dst"
+    [ -s "$dst" ] || { echo "ABORT: hasil RVC kosong: $dst"; exit 1; }
+  done
+  : > "$WORK/concat+$PITCH.txt"
+  for f in "$CHUNK_DIR"/out-*.wav; do echo "file '$f'" >> "$WORK/concat+$PITCH.txt"; done
+  ffmpeg -v error -y -f concat -safe 0 -i "$WORK/concat+$PITCH.txt" \
+    -c:a pcm_s16le "$WORK/vokal-clone+$PITCH.wav"
   [ -s "$WORK/vokal-clone+$PITCH.wav" ] || { echo "ABORT: vokal clone +$PITCH kosong"; exit 1; }
+  ffprobe -v error -show_entries format=duration -of csv=p=0 "$WORK/vokal-clone+$PITCH.wav"
 
   stage "mix-mastering-pitch+$PITCH"
   # Vokal clone: presence +3 dB @3,5kHz (pelajaran run #44), tanpa reverb.
