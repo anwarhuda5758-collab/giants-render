@@ -14,13 +14,17 @@
 #
 # Hasil: output/uji-cover-vocalset-negoro.mp4 (ZIP di ekor MP4, pola artifact
 # workflow Render yang hanya menangkap output/**/*.mp4) berisi:
-#   contoh-pitch+7.mp3/.wav, contoh-pitch+12.mp3/.wav, vokal-clone+7.wav,
-#   qc-uji-cover.txt, SHA256SUMS.txt, STATUS.txt
-# Dua varian pitch supaya Anwar bisa membandingkan nada wanita f8:
-#   +7 semitone  : kompromi, vokal pria dangdut sudah tinggi; risiko artefak
-#                  dan suara "chipmunk" lebih kecil, artikulasi lebih aman.
-#   +12 semitone : satu oktaf, standar pria->wanita di RVC; warna wanita
-#                  paling terasa tapi risiko artefak/formant paling besar.
+#   contoh-pitch7-musik-naik7.mp3/.wav, contoh-pitch0-nada-asli.mp3/.wav,
+#   vokal-clone+7.wav, vokal-clone+0.wav, qc-uji-cover.txt,
+#   SHA256SUMS.txt, STATUS.txt
+# Perbaikan pitch control (pelajaran Render #92): dulu vokal clone dinaikkan
+# +7 semitone tetapi instrumental tetap nada asli, jadi vokal dan musik beda
+# kunci dan terdengar kurang pas. Dua varian pembanding sekarang kuncinya
+# selalu sama antara vokal dan musik:
+#   A pitch7-musik-naik7 : vokal clone +7 DAN instrumental ditranspose +7
+#                          semitone (tempo tetap), kunci sama di nada baru.
+#   B pitch0-nada-asli   : vokal clone +0 (timbre wanita f8 di nada asli),
+#                          instrumental asli, kunci sama persis lagu asal.
 # Setelan artikulasi dari pelajaran run #44: protect=0.5, index_rate=0.75
 # (index sekarang ADA, dulu tidak), presence +3 dB di 3,5 kHz, tanpa reverb
 # tambahan supaya artikulasi dinilai apa adanya.
@@ -56,7 +60,7 @@ package_output() {
   {
     echo "exit_code=$rc"
     echo "stage_terakhir=$STAGE"
-    echo "seg_start=$SEG_START seg_dur=$SEG_DUR pitch_varian=+7,+12 protect=0.5 index_rate=0.75 f0=rmvpe"
+    echo "seg_start=$SEG_START seg_dur=$SEG_DUR varian=pitch7-musik-naik7,pitch0-nada-asli protect=0.5 index_rate=0.75 f0=rmvpe"
     echo "elapsed_detik=$(( $(date +%s) - START_TS ))"
   } > "$OUT/STATUS.txt"
   rm -f "$OUT/uji-cover-vocalset-negoro.mp4"
@@ -201,8 +205,38 @@ if [ "${#CHUNKS[@]}" -gt 1 ]; then
 fi
 echo "Potongan vokal: $(ls "$CHUNK_DIR"/in-*.wav | wc -l)"
 
-for PITCH in 7 12; do
-  stage "rvc-inferensi-pitch+$PITCH"
+# ---- Transpose instrumental +7 semitone untuk varian A --------------------
+# Kunci vokal +7 harus ketemu kunci musik +7. Tempo dijaga tetap:
+# rubberband=pitch=2^(7/12) bila filter tersedia di ffmpeg runner; bila
+# tidak, asetrate menaikkan nada sekaligus memendekkan durasi, lalu atempo
+# kompensasi 1/2^(7/12) mengembalikan durasi. Durasi hasil dibuktikan
+# tetap SEG_DUR detik sebelum dipakai.
+stage "transpose-instrumental+7"
+PITCH_FACTOR="1.4983070768766815"   # 2^(7/12)
+TEMPO_COMP="0.6674199270850172"     # 1 / 2^(7/12)
+INST_NAIK7="$WORK/instrumental-naik7.wav"
+if ffmpeg -hide_banner -filters 2>/dev/null | grep -q ' rubberband '; then
+  TRANSPOSE_METHOD="rubberband=pitch=$PITCH_FACTOR"
+  ffmpeg -v error -y -i "$INST" -af "rubberband=pitch=$PITCH_FACTOR" \
+    -ar 44100 -ac 2 -c:a pcm_s16le "$INST_NAIK7"
+else
+  TRANSPOSE_METHOD="asetrate+atempo (rubberband tidak tersedia)"
+  ffmpeg -v error -y -i "$INST" \
+    -af "asetrate=44100*$PITCH_FACTOR,aresample=44100,atempo=$TEMPO_COMP" \
+    -ar 44100 -ac 2 -c:a pcm_s16le "$INST_NAIK7"
+fi
+[ -s "$INST_NAIK7" ] || { echo "ABORT: instrumental transpose +7 kosong"; exit 1; }
+INST_DUR="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$INST_NAIK7")"
+echo "Transpose instrumental: metode=$TRANSPOSE_METHOD durasi=${INST_DUR}s (target ${SEG_DUR}s)"
+awk -v d="$INST_DUR" -v t="$SEG_DUR" 'BEGIN{diff=d-t; if(diff<0)diff=-diff; exit !(diff<0.5)}' \
+  || { echo "ABORT: durasi instrumental transpose ${INST_DUR}s menyimpang dari ${SEG_DUR}s"; exit 1; }
+echo "$TRANSPOSE_METHOD durasi=${INST_DUR}s" > "$WORK/transpose-method.txt"
+
+# Dua varian: "pitch label file_instrumental"
+for SPEC in "7 pitch7-musik-naik7 $INST_NAIK7" "0 pitch0-nada-asli $INST"; do
+  set -- $SPEC
+  PITCH="$1"; LABEL="$2"; INST_USE="$3"
+  stage "rvc-inferensi-$LABEL"
   # CLI resmi commit terpin: python -m infer.cli dari root repo RVC.
   # Argumen terbukti dari infer/cli.py + tsukuyomi-3-inferensi.sh.
   # Tidak ada --device/--is_half/--filter_radius di CLI ini; device CPU
@@ -211,7 +245,7 @@ for PITCH in 7 12; do
   i=0; total=$(ls "$CHUNK_DIR"/in-*.wav | wc -l)
   for src in "$CHUNK_DIR"/in-*.wav; do
     i=$((i+1)); dst="${src/in-/out-}"
-    echo "RVC pitch+$PITCH $i/$total: $(basename "$src") -> $(basename "$dst")"
+    echo "RVC $LABEL (pitch $PITCH) $i/$total: $(basename "$src") -> $(basename "$dst")"
     python -m infer.cli \
       --model vocalset-f8-wanita_e16_s832.pth \
       --pitch "$PITCH" \
@@ -226,33 +260,49 @@ for PITCH in 7 12; do
       --output "$dst"
     [ -s "$dst" ] || { echo "ABORT: hasil RVC kosong: $dst"; exit 1; }
   done
-  : > "$WORK/concat+$PITCH.txt"
-  for f in "$CHUNK_DIR"/out-*.wav; do echo "file '$f'" >> "$WORK/concat+$PITCH.txt"; done
-  ffmpeg -v error -y -f concat -safe 0 -i "$WORK/concat+$PITCH.txt" \
+  : > "$WORK/concat-$LABEL.txt"
+  for f in "$CHUNK_DIR"/out-*.wav; do echo "file '$f'" >> "$WORK/concat-$LABEL.txt"; done
+  ffmpeg -v error -y -f concat -safe 0 -i "$WORK/concat-$LABEL.txt" \
     -c:a pcm_s16le "$WORK/vokal-clone+$PITCH.wav"
-  [ -s "$WORK/vokal-clone+$PITCH.wav" ] || { echo "ABORT: vokal clone +$PITCH kosong"; exit 1; }
+  [ -s "$WORK/vokal-clone+$PITCH.wav" ] || { echo "ABORT: vokal clone $LABEL kosong"; exit 1; }
   ffprobe -v error -show_entries format=duration -of csv=p=0 "$WORK/vokal-clone+$PITCH.wav"
 
-  stage "mix-mastering-pitch+$PITCH"
-  # Vokal clone: presence +3 dB @3,5kHz (pelajaran run #44), tanpa reverb.
-  # Mix dengan instrumental, lalu loudnorm -14 LUFS / TP -1,5.
-  ffmpeg -v error -y -i "$INST" -i "$WORK/vokal-clone+$PITCH.wav" \
-    -filter_complex "[1:a]equalizer=f=3500:t=q:w=1:g=3,aresample=48000[v];[0:a]aresample=48000[i];[i][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]" \
-    -map "[a]" -ar 48000 "$OUT/contoh-pitch+$PITCH.wav"
-  ffmpeg -v error -y -i "$OUT/contoh-pitch+$PITCH.wav" \
-    -codec:a libmp3lame -b:a 320k "$OUT/contoh-pitch+$PITCH.mp3"
+  stage "mix-mastering-$LABEL"
+  # Perbaikan keluhan Anwar (nada fals, vokal kalah musik, kurang lembut):
+  # - Kunci vokal dan musik sama (varian A musik naik +7, varian B nada asli)
+  #   menangani rasa fals akibat beda kunci di Render #92.
+  # - Vokal menonjol: vokal +2,5 dB, instrumental -2 dB (selisih 4,5 dB),
+  #   plus sidechain ducking halus: musik menunduk lembut saat vokal masuk.
+  # - Lembut bening bersih: highpass 80 Hz, kompresor vokal lembut
+  #   (threshold -18 dB, ratio 3, attack 10 ms, release 150 ms), de-esser
+  #   ringan, presence terkendali +2 dB @3,5 kHz (turun dari +3 dB agar
+  #   tidak kasar), reverb ruang kecil pendek wet rendah (aecho 45 ms,
+  #   decay 0,12, sekitar 10-15 persen) supaya lembut tanpa tenggelam.
+  # Mastering akhir loudnorm -14 LUFS / TP -1,5.
+  ffmpeg -v error -y -i "$INST_USE" -i "$WORK/vokal-clone+$PITCH.wav" \
+    -filter_complex "[1:a]aresample=48000,highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=10:release=150:makeup=2,deesser=i=0.4:m=0.5:f=0.5,equalizer=f=3500:t=q:w=1:g=2,aecho=0.8:0.85:45:0.12,volume=2.5dB,asplit=2[v][vsc];[0:a]aresample=48000,volume=-2dB[i];[i][vsc]sidechaincompress=threshold=0.02:ratio=3:attack=20:release=250:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]" \
+    -map "[a]" -ar 48000 "$OUT/contoh-$LABEL.wav"
+  ffmpeg -v error -y -i "$OUT/contoh-$LABEL.wav" \
+    -codec:a libmp3lame -b:a 320k "$OUT/contoh-$LABEL.mp3"
 done
 cp "$WORK/vokal-clone+7.wav" "$OUT/vokal-clone+7.wav"
+cp "$WORK/vokal-clone+0.wav" "$OUT/vokal-clone+0.wav"
 
 stage "qc"
 {
   echo "Uji cover clone VocalSet f8 e16 x Negoro Angin reff ${SEG_START}-$((SEG_START+SEG_DUR))s"
-  echo "protect=0.5 index_rate=0.75 f0=rmvpe presence=+3dB@3.5kHz loudnorm=-14LUFS/TP-1.5"
-  for PITCH in 7 12; do
-    echo "-- contoh-pitch+$PITCH.mp3"
-    ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 "$OUT/contoh-pitch+$PITCH.mp3"
-    ffmpeg -i "$OUT/contoh-pitch+$PITCH.mp3" -af loudnorm=print_format=json -f null - 2>&1 | tail -n 15
-    ffmpeg -i "$OUT/contoh-pitch+$PITCH.mp3" -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume'
+  echo "protect=0.5 index_rate=0.75 f0=rmvpe presence=+2dB@3.5kHz vokal=+2.5dB musik=-2dB sidechain-ducking kompresor-lembut deesser-ringan reverb-halus loudnorm=-14LUFS/TP-1.5"
+  echo "transpose instrumental varian A: $(cat "$WORK/transpose-method.txt" 2>/dev/null || echo tidak tercatat)"
+  echo "-- keseimbangan vokal vs musik (volumedetect)"
+  for f in "$WORK/vokal-clone+7.wav" "$WORK/vokal-clone+0.wav" "$INST_NAIK7" "$INST"; do
+    echo "   $(basename "$f")"
+    ffmpeg -i "$f" -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume' | sed 's/^/   /'
+  done
+  for LABEL in pitch7-musik-naik7 pitch0-nada-asli; do
+    echo "-- contoh-$LABEL.mp3"
+    ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 "$OUT/contoh-$LABEL.mp3"
+    ffmpeg -i "$OUT/contoh-$LABEL.mp3" -af loudnorm=print_format=json -f null - 2>&1 | tail -n 15
+    ffmpeg -i "$OUT/contoh-$LABEL.mp3" -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume'
   done
 } > "$OUT/qc-uji-cover.txt" 2>&1
 cat "$OUT/qc-uji-cover.txt"
