@@ -2,8 +2,12 @@
 # =============================================================================
 # kartu-pemutar-contoh.sh — CONTOH 30 detik gaya footage BARU pengganti sawah:
 # kartu pemutar musik (ATM referensi Anwar, dimodifikasi branding kita).
-# Latar gradien oranye-merah-ungu bergeser pelan (hue), kartu kaca gelap,
-# sampul senja prosedural zoom sangat pelan, piringan vinyl berputar
+# Latar blur gelap dari foto senja nyata + sapuan gradien hue bergeser
+# pelan, kartu kaca gelap, sampul VISUAL SENJA NYATA (ibu berkebaya batik
+# di teras rumah kayu, radio tua, piringan hitam, kopi, langit senja)
+# zoom sangat pelan Ken Burns, SEMUA BERGERAK: asap kopi mengepul dari
+# cangkir, nada emas melayang dari radio, cahaya dial radio berdenyut +
+# jarum bergerak, langit bergeser, piringan vinyl berputar
 # mengintip di belakang kanan sampul, badge FULL ALBUM, judul lagu besar,
 # waveform showcqt kuning-emas transparan hidup dari audio (standar kita,
 # tanpa pita hitam), progress bar berjalan + label waktu, teks bawah judul
@@ -21,6 +25,9 @@ set -euo pipefail
 AUDIO_ID="${AUDIO_ID:-1GOQfcjZ2LXBCvGd614hpMBYjNxsXNp0p}"
 AUDIO_SIZE="${AUDIO_SIZE:-6186882}"
 AUDIO_SHA256="${AUDIO_SHA256:-ebb0949cfb4bb103e20230ddfbf60af5e9f73af972a067517e4fd4f97ee59f48}"
+COVER_ID="${COVER_ID:-1ojlms4Tnk-2yocnTeTdcFZnrmUs4pD1J}"
+COVER_SIZE="${COVER_SIZE:-548326}"
+COVER_SHA256="${COVER_SHA256:-6822476c8b7925760ce36a89ecc7af5db5fa50ce13f7bd2fc24aff446a0de5f3}"
 SEG_START="${SEG_START:-58}"
 DUR="${DUR:-30}"
 WORK="${WORK:-$PWD/work-kartu-pemutar}"
@@ -35,7 +42,7 @@ package_output() {
   {
     echo "exit_code=$rc"
     echo "stage_terakhir=$STAGE"
-    echo "contoh_kartu_pemutar dur=${DUR}s seg_start=${SEG_START} 1280x720 showcqt_emas loudnorm=-14LUFS/TP-1.5"
+    echo "contoh_kartu_pemutar_v2 visual_senja_nyata_semua_bergerak dur=${DUR}s seg_start=${SEG_START} 1280x720 showcqt_emas loudnorm=-14LUFS/TP-1.5"
     echo "elapsed_detik=$(( $(date +%s) - START_TS ))"
   } > "$OUT/STATUS.txt"
   rm -f "$OUT/kartu-pemutar-contoh.mp4" "$OUT/contoh-kartu-pemutar.mp4"
@@ -69,6 +76,17 @@ PYEOF
 trap package_output EXIT
 
 bash -n "$0" || { echo "ERROR sintaks rusak" >&2; exit 1; }
+# Guard input Drive: ID/ukuran/sha harus bentuk aslinya, bukan placeholder.
+for pair in "AUDIO_ID:$AUDIO_ID" "COVER_ID:$COVER_ID"; do
+  val="${pair#*:}"
+  case "$val" in ''|ISI_*|*PLACEHOLDER*) echo "ERROR ${pair%%:*} belum diisi: $val" >&2; exit 1;; esac
+  [ "${#val}" -ge 20 ] || { echo "ERROR ${pair%%:*} terlalu pendek: $val" >&2; exit 1; }
+done
+case "$AUDIO_SIZE$COVER_SIZE" in *[!0-9]*|'') echo "ERROR AUDIO_SIZE/COVER_SIZE harus angka" >&2; exit 1;; esac
+for h in "$AUDIO_SHA256" "$COVER_SHA256"; do
+  [ "${#h}" = "64" ] || { echo "ERROR sha256 harus 64 hex: $h" >&2; exit 1; }
+  case "$h" in *[!0-9a-f]*) echo "ERROR sha256 bukan hex kecil: $h" >&2; exit 1;; esac
+done
 for cmd in ffmpeg ffprobe curl python3; do
   command -v "$cmd" >/dev/null || { echo "ERROR $cmd tidak ada" >&2; exit 1; }
 done
@@ -124,6 +142,36 @@ ADUR="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$AUDIO")"
 python3 -c "import sys; sys.exit(0 if float('$ADUR') > $SEG_START + $DUR else 1)" \
   || { echo "ERROR audio terlalu pendek: ${ADUR}s" >&2; exit 1; }
 
+stage "unduh-sampul-nyata"
+COVER="$WORK/sampul-senja-nyata.jpg"
+if [ -n "${COVER_LOCAL:-}" ] && [ -s "$COVER_LOCAL" ]; then
+  cp "$COVER_LOCAL" "$COVER"; log "Sampul lokal dipakai: $COVER_LOCAL"
+elif [ -s "$COVER" ] && [ "$(stat -c%s "$COVER")" = "$COVER_SIZE" ] && \
+     echo "$COVER_SHA256  $COVER" | sha256sum -c - >/dev/null 2>&1; then
+  log "Sampul nyata sudah ada, sha256 cocok"
+else
+  log "Unduh sampul senja nyata dari Drive (Range)..."
+  chunk=4194304; start=0; : > "$COVER.tmp"
+  while [ "$start" -lt "$COVER_SIZE" ]; do
+    end=$((start + chunk - 1)); [ "$end" -ge "$COVER_SIZE" ] && end=$((COVER_SIZE - 1))
+    want=$((end - start + 1)); ok=0
+    for try in 1 2 3 4 5; do
+      if curl -sL --fail -r "$start-$end" -o "$WORK/dl-cover.chunk" \
+         "https://drive.usercontent.google.com/download?id=$COVER_ID&export=download&confirm=t" \
+         && [ "$(stat -c%s "$WORK/dl-cover.chunk")" = "$want" ]; then ok=1; break; fi
+      log "Potongan sampul $start-$end gagal (percobaan $try), ulang..."; sleep $((try * 10))
+    done
+    [ "$ok" = "1" ] || { echo "ERROR unduh sampul $start-$end (quota/izin Drive?)" >&2; exit 1; }
+    cat "$WORK/dl-cover.chunk" >> "$COVER.tmp"; start=$((end + 1))
+  done
+  mv "$COVER.tmp" "$COVER"
+  [ "$(stat -c%s "$COVER")" = "$COVER_SIZE" ] || { echo "ERROR ukuran sampul tidak cocok" >&2; exit 1; }
+  echo "$COVER_SHA256  $COVER" | sha256sum -c - || { echo "ERROR sha256 sampul tidak cocok" >&2; exit 1; }
+  log "Sampul nyata OK: $COVER_SIZE byte sha256 cocok"
+fi
+CDIM="$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$COVER")"
+[ "$CDIM" = "1200,1200" ] || { echo "ERROR sampul bukan 1200x1200: $CDIM" >&2; exit 1; }
+
 stage "aset-visual"
 python3 -c "import PIL" 2>/dev/null || pip install --quiet pillow
 python3 - <<'PYEOF'
@@ -133,42 +181,43 @@ W = os.environ["WORK"]; FONT = os.environ["FONT"]
 def F(size): return ImageFont.truetype(FONT, size)
 def lerp(a, b, t): return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
-# --- Latar gradien diagonal oranye -> merah -> ungu + bokeh lembut ---
-bg = Image.new("RGB", (1280, 720))
-px = bg.load()
+# --- Visual senja NYATA: latar blur gelap + sampul foto ---
+from PIL import ImageEnhance
+src = Image.open(f"{W}/sampul-senja-nyata.jpg").convert("RGB")
+assert src.size == (1200, 1200), src.size
+# Latar: gambar yang sama, crop 16:9 fokus langit senja kanan + ibu kiri,
+# blur kuat + gelap supaya kartu/teks menyatu dan tetap terbaca.
+bg_src = src.crop((0, 120, 1200, 795)).resize((1280, 720), Image.LANCZOS)
+bg = bg_src.filter(ImageFilter.GaussianBlur(26))
+bg = ImageEnhance.Brightness(bg).enhance(0.52)
+bg = ImageEnhance.Color(bg).enhance(1.12)
+bok = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+bd = ImageDraw.Draw(bok); random.seed(20261218)
+for _ in range(22):
+    r = random.randint(24, 110); x, y = random.randint(0, 1280), random.randint(0, 720)
+    bd.ellipse([x - r, y - r, x + r, y + r], fill=(255, 190, 90, random.randint(8, 24)))
+bg = Image.alpha_composite(bg.convert("RGBA"), bok.filter(ImageFilter.GaussianBlur(18)))
+# Sapuan gradien senja tipis supaya hue-shift ffmpeg tetap terasa.
+tint = Image.new("RGBA", (1280, 720), (0, 0, 0, 0)); tp = tint.load()
 c1, c2, c3 = (245, 124, 0), (198, 40, 40), (74, 20, 140)
 for y in range(720):
     for x in range(0, 1280, 4):
         t = (x / 1280 * 0.55 + y / 720 * 0.45)
         col = lerp(c1, c2, t * 2) if t < 0.5 else lerp(c2, c3, (t - 0.5) * 2)
-        for dx in range(4): px[x + dx, y] = col
-bok = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
-bd = ImageDraw.Draw(bok); random.seed(20261218)
-for _ in range(26):
-    r = random.randint(24, 110); x, y = random.randint(0, 1280), random.randint(0, 720)
-    bd.ellipse([x - r, y - r, x + r, y + r], fill=(255, 190, 90, random.randint(10, 30)))
-bg = Image.alpha_composite(bg.convert("RGBA"), bok.filter(ImageFilter.GaussianBlur(18)))
+        for dx in range(4): tp[x + dx, y] = col + (46,)
+bg = Image.alpha_composite(bg, tint)
 bg.convert("RGB").save(f"{W}/bg.png")
 
-# --- Sampul senja prosedural 440x440 (matahari, bukit, burung) ---
-S = 440; cov = Image.new("RGB", (S, S)); cp = cov.load()
-top, mid, bot = (255, 170, 60), (230, 80, 60), (90, 30, 110)
-for y in range(S):
-    t = y / S
-    col = lerp(top, mid, t * 2) if t < 0.5 else lerp(mid, bot, (t - 0.5) * 2)
-    for x in range(S): cp[x, y] = col
-d = ImageDraw.Draw(cov, "RGBA")
-d.ellipse([150, 120, 290, 260], fill=(255, 225, 150, 255))          # matahari
-d.ellipse([132, 102, 308, 278], outline=(255, 240, 190, 120), width=6)
-for pts, col in [([(0, 320), (140, 250), (300, 330), (440, 270), (440, 440), (0, 440)], (70, 35, 80, 255)),
-                 ([(0, 370), (170, 305), (330, 380), (440, 330), (440, 440), (0, 440)], (35, 18, 55, 255))]:
-    d.polygon(pts, fill=col)
-for bx, by, s in [(90, 90, 16), (140, 65, 12), (330, 80, 14), (370, 115, 10)]:
-    d.arc([bx - s, by - s // 2, bx, by + s // 2], 300, 60, fill=(40, 20, 50, 255), width=3)
-    d.arc([bx, by - s // 2, bx + s, by + s // 2], 120, 240, fill=(40, 20, 50, 255), width=3)
-d.text((S // 2, 392), "SENJA", font=F(34), fill=(255, 215, 130, 255), anchor="mm")
-mask = Image.new("L", (S, S), 0)
-ImageDraw.Draw(mask).rounded_rectangle([0, 0, S - 1, S - 1], 36, fill=255)
+# Sampul: crop persegi fokus ibu. Wajah ibu di sekitar x=435,y=382 pada
+# 1200x1200; crop (0,0)-(1050,1050) menaruh wajah di 41%/36%, wajah utuh
+# termasuk kerudung, tangan+kopi dan radio tetap masuk. Resize 880 untuk
+# sumber zoompan Ken Burns sangat pelan di ffmpeg.
+S = 440
+cov = src.crop((0, 0, 1050, 1050)).resize((880, 880), Image.LANCZOS).convert("RGBA")
+cov = ImageEnhance.Color(cov).enhance(1.05)
+cov = ImageEnhance.Sharpness(cov).enhance(1.08)
+mask = Image.new("L", (880, 880), 0)
+ImageDraw.Draw(mask).rounded_rectangle([0, 0, 879, 879], 72, fill=255)
 cov.putalpha(mask); cov.save(f"{W}/cover.png")
 
 # --- Vinyl 380x380: hitam, alur, label emas ---
@@ -207,9 +256,66 @@ cd.text((700, 352), "Lagu 01 dari 12", font=F(28), fill=(240, 210, 255, 255), an
 cd.text((640, 662), "Negoro Angin - Full Album 12 Lagu",
         font=F(36), fill=(255, 255, 255, 255), anchor="mm")
 card.save(f"{W}/card.png")
-print("aset visual OK: bg, cover, vinyl, card")
+
+# --- Animasi hidup 10 detik loop 24fps (240 frame alpha) ---
+# Posisi mengikuti sampul di kartu (sampul x90-490, y165-565):
+# cangkir di tangan ibu sekitar (262,505), radio sekitar x360-480 y450-540,
+# dial radio sekitar (430,482). Asap berhenti di bawah dagu (y>=372),
+# nada melayang di x370-500, wajah ibu (x205-275,y255-365) tidak tertutup.
+import os as _os
+_os.makedirs(f"{W}/anim", exist_ok=True)
+note_chars = ["\u266a", "\u266b", "\u2669", "\u266c"]
+for fi in range(240):
+    t = fi / 24.0
+    fr = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+    # cahaya dial radio berdenyut lembut (9 siklus/loop + kedip halus)
+    pulse = 0.5 + 0.5 * math.sin(2 * math.pi * 0.9 * t)
+    flick = 0.5 + 0.5 * math.sin(2 * math.pi * 3.0 * t + 1.3)
+    glow_a = int(26 + 44 * pulse + 10 * flick)
+    glow = Image.new("RGBA", (220, 110), (0, 0, 0, 0)); gd = ImageDraw.Draw(glow)
+    for rr in range(10, 0, -1):
+        gd.ellipse([110 - rr * 10, 55 - rr * 4.6, 110 + rr * 10, 55 + rr * 4.6],
+                   fill=(255, 176, 64, int(glow_a * (11 - rr) / 10)))
+    fr.alpha_composite(glow.filter(ImageFilter.GaussianBlur(9)), (320, 427))
+    # jarum penanda dial bergerak halus bolak-balik
+    nx = 402 + 52 * (0.5 + 0.5 * math.sin(2 * math.pi * 0.2 * t - math.pi / 2))
+    nd = ImageDraw.Draw(fr)
+    nd.line([nx, 468, nx, 494], fill=(255, 205, 90, 205), width=2)
+    nd.ellipse([nx - 3, 478, nx + 3, 484], fill=(255, 225, 150, 230))
+    # asap kopi: partikel lembut naik, membesar, memudar (3 siklus/loop)
+    steam = Image.new("RGBA", (170, 170), (0, 0, 0, 0)); sd = ImageDraw.Draw(steam)
+    for i in range(30):
+        ph = (t / (10.0 / 3.0) + i / 30.0) % 1.0
+        sx = 85 + 13 * math.sin(ph * 5.2 + i * 1.7) + 7 * math.sin(ph * 11.0 + i)
+        sy = 158 - 118 * ph
+        r = 5 + 20 * ph
+        a = int(98 * (1 - ph) * (math.sin(math.pi * min(ph * 1.15, 1.0)) ** 0.6))
+        if a > 2:
+            sd.ellipse([sx - r, sy - r * 0.72, sx + r, sy + r * 0.72],
+                       fill=(255, 248, 238, a))
+    steam = steam.filter(ImageFilter.GaussianBlur(5))
+    fr.alpha_composite(steam, (177, 334))
+    # nada emas melayang dari radio: naik, bergoyang, memudar (2 siklus/loop)
+    for i in range(9):
+        ph = (t / 5.0 + i / 9.0) % 1.0
+        nx2 = 424 + 34 * math.sin(ph * 6.4 + i * 2.1) + (i % 3 - 1) * 17
+        ny2 = 448 - 196 * ph
+        size = 25 + (i % 4) * 6 + int(7 * ph)
+        a = int(188 * math.sin(math.pi * ph) ** 0.75)
+        if a < 8:
+            continue
+        spr = Image.new("RGBA", (90, 90), (0, 0, 0, 0)); spd = ImageDraw.Draw(spr)
+        spd.text((45, 45), note_chars[i % 4], font=F(size),
+                 fill=(255, 203, 82, a), anchor="mm",
+                 stroke_width=1, stroke_fill=(120, 62, 0, int(a * 0.55)))
+        spr = spr.rotate(11 * math.sin(ph * 5.0 + i * 1.9), resample=Image.BICUBIC,
+                         center=(45, 45))
+        fr.alpha_composite(spr, (int(nx2 - 45), int(ny2 - 45)))
+    fr.save(f"{W}/anim/frame{fi:04d}.png")
+print("animasi OK: 240 frame asap kopi + nada radio + dial berdenyut")
+print("aset visual OK: bg blur nyata, cover foto senja nyata, vinyl, card, animasi hidup")
 PYEOF
-for a in bg cover vinyl card; do
+for a in bg cover vinyl card anim/frame0000 anim/frame0239; do
   [ -s "$WORK/$a.png" ] || { echo "ERROR aset $a.png gagal dibuat" >&2; exit 1; }
 done
 
@@ -221,9 +327,10 @@ FILTER+="[bg][vin]overlay=x=300:y=175:shortest=1[b1];"
 FILTER+="[2:v]scale=880:880,zoompan=z='1+0.05*on/${FRAMES}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=400x400:fps=24,format=rgba[cov];"
 FILTER+="[b1][cov]overlay=x=90:y=165:shortest=1[b2];"
 FILTER+="[3:v]format=rgba[card];[b2][card]overlay=x=0:y=0:shortest=1[b3];"
-FILTER+="[4:a]asplit=2[aout0][avis];"
+FILTER+="[4:v]fps=24,format=rgba[anim];[b3][anim]overlay=x=0:y=0:shortest=1[b4];"
+FILTER+="[5:a]asplit=2[aout0][avis];"
 FILTER+="[avis]highpass=f=80,bass=g=-6,treble=g=6,volume=4dB,showcqt=s=480x110:fps=24:bar_h=110:axis_h=0:sono_h=0:axis=0:bar_v=22:bar_g=1.5:tc=0.3:count=6:basefreq=50:endfreq=12000:cscheme=1|0.85|0.2|1|0.85|0.2,scale=500:110:flags=neighbor,format=rgba,colorkey=0x000000:0.15:0.1,colorchannelmixer=aa=0.95[viz];"
-FILTER+="[b3][viz]overlay=x=700:y=398:shortest=1,"
+FILTER+="[b4][viz]overlay=x=700:y=398:shortest=1,"
 FILTER+="drawbox=x=700:y=528:w=500:h=8:color=white@0.35:t=fill,"
 FILTER+="drawbox=x=700:y=528:w='500*min(t/${DUR},1)':h=8:color=0xFFC93C:t=fill,"
 FILTER+="drawbox=x='694+500*min(t/${DUR},1)':y=521:w=12:h=22:color=white:t=fill,"
@@ -237,6 +344,7 @@ ffmpeg -y -v error -stats \
   -loop 1 -framerate 24 -t "$DUR" -i "$WORK/vinyl.png" \
   -loop 1 -framerate 24 -t "$DUR" -i "$WORK/cover.png" \
   -loop 1 -framerate 24 -t "$DUR" -i "$WORK/card.png" \
+  -framerate 24 -stream_loop -1 -t "$DUR" -i "$WORK/anim/frame%04d.png" \
   -ss "$SEG_START" -t "$DUR" -i "$AUDIO" \
   -filter_complex "$FILTER" -map "[vout]" -map "[aout]" \
   -c:v libx264 -preset veryfast -crf 19 -maxrate 1600k -bufsize 3200k \
