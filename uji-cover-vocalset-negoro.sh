@@ -51,6 +51,15 @@
 # saturasi tanh sangat ringan, presence 3,5 kHz diturunkan +2 -> +1,2 dB
 # agar tidak tipis/tajam. Angka sengaja kecil supaya tidak boomy/mendem
 # dan artikulasi tetap jelas; highpass 80 Hz tetap membuang rumble bawah.
+# Serak rock sedikit-sedang atas permintaan Anwar: jalur grit paralel
+# khusus midrange 350-4200 Hz (EQ 1800 Hz +1,8 dB, pre-drive +6 dB,
+# asoftclip tanh threshold 0,45 param 1,4 oversample 4 output 0,7,
+# presence rock 2800 Hz +1,2 dB) dicampur di bawah vokal bersih agar
+# artikulasi tetap jelas dan bukan distorsi hancur. Blend grit diotomasi
+# verse -18 dB naik halus ke chorus -11 dB (ramp detik 22-32 contoh),
+# jadi seraknya lebih terasa saat chorus mengikuti dinamika, sementara
+# verse tetap lembut dan ekspresi sedih-rindu tanpa berteriak dijaga
+# kompresor ringan + alimiter vokal 0,89 yang sudah ada.
 # =============================================================================
 set -euo pipefail
 
@@ -83,7 +92,7 @@ package_output() {
   {
     echo "exit_code=$rc"
     echo "stage_terakhir=$STAGE"
-    echo "seg_start=$SEG_START seg_dur=$SEG_DUR varian=pitch7-musik-naik7,pitch0-nada-asli protect=0.5 index_rate=0.75 f0=rmvpe vibrato-minim=5.5Hz-depth0.02-nada-lurus dinamika=verse-1.5dB-ke-chorus+0.5dB-ramp22-32s-chorus-di30s musik=verse-1.0dB-ke-chorus-0.3dB kompresor-ratio2 alimiter-vokal0.89 bulat=lowshelf200Hz+1.2dB,300Hz+0.8dB,600Hz+0.5dB,saturasi-tanh-ringan,presence3.5kHz+1.2dB nasal-tipis=1000Hz+0.6dB-Q1.2,1200Hz+0.4dB-Q1.4 artikulasi=protect0.5-jelas-santai"
+    echo "seg_start=$SEG_START seg_dur=$SEG_DUR varian=pitch7-musik-naik7,pitch0-nada-asli protect=0.5 index_rate=0.75 f0=rmvpe vibrato-minim=5.5Hz-depth0.02-nada-lurus dinamika=verse-1.5dB-ke-chorus+0.5dB-ramp22-32s-chorus-di30s musik=verse-1.0dB-ke-chorus-0.3dB kompresor-ratio2 alimiter-vokal0.89 bulat=lowshelf200Hz+1.2dB,300Hz+0.8dB,600Hz+0.5dB,saturasi-tanh-ringan,presence3.5kHz+1.2dB nasal-tipis=1000Hz+0.6dB-Q1.2,1200Hz+0.4dB-Q1.4 artikulasi=protect0.5-jelas-santai serak-rock=grit-paralel-mid350-4200Hz,1800Hz+1.8dB,predrive+6dB,tanh-threshold0.45-param1.4-oversample4-output0.7,2800Hz+1.2dB,blend-verse-18dB-ke-chorus-11dB-ramp22-32s"
     echo "elapsed_detik=$(( $(date +%s) - START_TS ))"
   } > "$OUT/STATUS.txt"
   rm -f "$OUT/uji-cover-vocalset-negoro.mp4"
@@ -319,9 +328,22 @@ for SPEC in "7 pitch7-musik-naik7 $INST_NAIK7" "0 pitch0-nada-asli $INST"; do
   #   pada vokal clone saja, sebelum reverb. Kedalaman turun drastis dari
   #   0,06 ke 0,02 sehingga nyaris nada lurus; cengkok tipis yang tersisa
   #   dari ornamen vokal sumber, bukan goyangan konstan. Berlaku sama A/B.
-  # Mastering akhir loudnorm -14 LUFS / TP -1,5.
+  # - Serak rock sedikit-sedang (permintaan Anwar): setelah EQ bulat/nasal
+  #   dan vibrato, vokal dipecah dua. Jalur bersih tetap saturasi tanh
+  #   sangat ringan threshold 0,92 param 0,5 + kompresor/de-esser/presence
+  #   agar artikulasi lirik jelas. Jalur grit paralel khusus midrange:
+  #   highpass 350 Hz, lowpass 4200 Hz, peaking 1800 Hz +1,8 dB Q0,9,
+  #   pre-drive volume +6 dB, asoftclip tanh threshold 0,45 output 0,7
+  #   param 1,4 oversample 4, presence rock 2800 Hz +1,2 dB Q1. Blend
+  #   grit diotomasi verse -18 dB naik halus ke chorus -11 dB ramp detik
+  #   22-32 contoh, jadi serak lebih terasa di chorus mengikuti dinamika
+  #   tanpa distorsi hancur dan tanpa berteriak. Kedua jalur dicampur
+  #   sebelum reverb/gain dinamika/alimiter yang sama. Berlaku sama A/B.
+  # Mastering akhir loudnorm -14 LUFS / TP -1,5. Guard durasi
+  # asetpts+apad+atrim setelah loudnorm memastikan hasil tepat SEG_DUR
+  # detik (rantai loudnorm/limiter dapat menggeser timestamp ~15 ms).
   ffmpeg -v error -y -i "$INST_USE" -i "$WORK/vokal-clone+$PITCH.wav" \
-    -filter_complex "[1:a]aresample=48000,highpass=f=80,lowshelf=f=200:t=q:w=0.7:g=1.2,equalizer=f=300:t=q:w=0.9:g=0.8,equalizer=f=600:t=q:w=1:g=0.5,equalizer=f=1000:t=q:w=1.2:g=0.6,equalizer=f=1200:t=q:w=1.4:g=0.4,asoftclip=type=tanh:threshold=0.92:output=1:param=0.5:oversample=2,acompressor=threshold=-16dB:ratio=2:attack=10:release=150:makeup=1.5,deesser=i=0.4:m=0.5:f=0.5,equalizer=f=3500:t=q:w=1:g=1.2,vibrato=f=5.5:d=0.02,aecho=0.8:0.85:45:0.12,volume='pow(10\,if(lt(t\,22)\,-1.5\,if(gt(t\,32)\,0.5\,-1.5+2*(t-22)/10))/20)':eval=frame,alimiter=limit=0.89:level=false:latency=true,asplit=2[v][vsc];[0:a]aresample=48000,volume='pow(10\,if(lt(t\,22)\,-1\,if(gt(t\,32)\,-0.3\,-1+0.7*(t-22)/10))/20)':eval=frame[i];[i][vsc]sidechaincompress=threshold=0.05:ratio=2:attack=20:release=250:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]" \
+    -filter_complex "[1:a]aresample=48000,highpass=f=80,lowshelf=f=200:t=q:w=0.7:g=1.2,equalizer=f=300:t=q:w=0.9:g=0.8,equalizer=f=600:t=q:w=1:g=0.5,equalizer=f=1000:t=q:w=1.2:g=0.6,equalizer=f=1200:t=q:w=1.4:g=0.4,vibrato=f=5.5:d=0.02,asplit=2[dry][gritsrc];[dry]asoftclip=type=tanh:threshold=0.92:output=1:param=0.5:oversample=2,acompressor=threshold=-16dB:ratio=2:attack=10:release=150:makeup=1.5,deesser=i=0.4:m=0.5:f=0.5,equalizer=f=3500:t=q:w=1:g=1.2[dryv];[gritsrc]highpass=f=350,lowpass=f=4200,equalizer=f=1800:t=q:w=0.9:g=1.8,volume=6dB,asoftclip=type=tanh:threshold=0.45:output=0.7:param=1.4:oversample=4,equalizer=f=2800:t=q:w=1:g=1.2,volume='pow(10\,if(lt(t\,22)\,-18\,if(gt(t\,32)\,-11\,-18+7*(t-22)/10))/20)':eval=frame[grit];[dryv][grit]amix=inputs=2:duration=first:normalize=0,aecho=0.8:0.85:45:0.12,volume='pow(10\,if(lt(t\,22)\,-1.5\,if(gt(t\,32)\,0.5\,-1.5+2*(t-22)/10))/20)':eval=frame,alimiter=limit=0.89:level=false:latency=true,asplit=2[v][vsc];[0:a]aresample=48000,volume='pow(10\,if(lt(t\,22)\,-1\,if(gt(t\,32)\,-0.3\,-1+0.7*(t-22)/10))/20)':eval=frame[i];[i][vsc]sidechaincompress=threshold=0.05:ratio=2:attack=20:release=250:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,asetpts=N/SR/TB,apad=whole_dur=$SEG_DUR,atrim=0:$SEG_DUR[a]" \
     -map "[a]" -ar 48000 "$OUT/contoh-$LABEL.wav"
   ffmpeg -v error -y -i "$OUT/contoh-$LABEL.wav" \
     -codec:a libmp3lame -b:a 320k "$OUT/contoh-$LABEL.mp3"
@@ -332,7 +354,7 @@ cp "$WORK/vokal-clone+0.wav" "$OUT/vokal-clone+0.wav"
 stage "qc"
 {
   echo "Uji cover clone VocalSet f8 e16 x Negoro Angin verse-chorus ${SEG_START}-$((SEG_START+SEG_DUR))s (chorus masuk 58s lagu = detik 30 contoh, ramp dinamika 22-32s)"
-  echo "protect=0.5 index_rate=0.75 f0=rmvpe vibrato-minim=5.5Hz-depth0.02-nada-lurus dinamika-vokal=verse-1.5dB-ke-chorus+0.5dB-ramp22-32s musik=verse-1.0dB-ke-chorus-0.3dB kompresor-ratio2 alimiter-vokal0.89 bulat=lowshelf200Hz+1.2dB+300Hz+0.8dB+600Hz+0.5dB+saturasi-tanh-threshold0.92-param0.5 nasal-tipis=1000Hz+0.6dB-Q1.2+1200Hz+0.4dB-Q1.4 artikulasi=protect0.5-jelas-santai presence-lembut=+1.2dB@3.5kHz sidechain-ducking-ringan deesser-ringan reverb-halus loudnorm=-14LUFS/TP-1.5"
+  echo "protect=0.5 index_rate=0.75 f0=rmvpe vibrato-minim=5.5Hz-depth0.02-nada-lurus dinamika-vokal=verse-1.5dB-ke-chorus+0.5dB-ramp22-32s musik=verse-1.0dB-ke-chorus-0.3dB kompresor-ratio2 alimiter-vokal0.89 bulat=lowshelf200Hz+1.2dB+300Hz+0.8dB+600Hz+0.5dB+saturasi-tanh-threshold0.92-param0.5 nasal-tipis=1000Hz+0.6dB-Q1.2+1200Hz+0.4dB-Q1.4 artikulasi=protect0.5-jelas-santai presence-lembut=+1.2dB@3.5kHz sidechain-ducking-ringan deesser-ringan reverb-halus serak-rock=grit-paralel-mid350-4200Hz+1800Hz+1.8dB-Q0.9+predrive+6dB+tanh-threshold0.45-param1.4-oversample4-output0.7+2800Hz+1.2dB-Q1+blend-verse-18dB-ke-chorus-11dB-ramp22-32s loudnorm=-14LUFS/TP-1.5"
   echo "transpose instrumental varian A: $(cat "$WORK/transpose-method.txt" 2>/dev/null || echo tidak tercatat)"
   echo "-- keseimbangan vokal vs musik (volumedetect)"
   for f in "$WORK/vokal-clone+7.wav" "$WORK/vokal-clone+0.wav" "$INST_NAIK7" "$INST"; do
