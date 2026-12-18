@@ -271,8 +271,10 @@ for SPEC in "7 pitch7-musik-naik7 $INST_NAIK7" "0 pitch0-nada-asli $INST"; do
   # Perbaikan keluhan Anwar (nada fals, vokal kalah musik, kurang lembut):
   # - Kunci vokal dan musik sama (varian A musik naik +7, varian B nada asli)
   #   menangani rasa fals akibat beda kunci di Render #92.
-  # - Vokal menonjol: vokal +2,5 dB, instrumental -2 dB (selisih 4,5 dB),
-  #   plus sidechain ducking halus: musik menunduk lembut saat vokal masuk.
+  # - Keseimbangan tengah: Render #94 vokal +2,5 dB / musik -2 dB terasa
+  #   terlalu menonjol kata Anwar, jadi vokal +0,5 dB, instrumental
+  #   -0,5 dB (selisih 1 dB), sidechain ducking diperingan (threshold
+  #   0,05, ratio 2) agar musik tidak berdenyut.
   # - Lembut bening bersih: highpass 80 Hz, kompresor vokal lembut
   #   (threshold -18 dB, ratio 3, attack 10 ms, release 150 ms), de-esser
   #   ringan, presence terkendali +2 dB @3,5 kHz (turun dari +3 dB agar
@@ -280,7 +282,7 @@ for SPEC in "7 pitch7-musik-naik7 $INST_NAIK7" "0 pitch0-nada-asli $INST"; do
   #   decay 0,12, sekitar 10-15 persen) supaya lembut tanpa tenggelam.
   # Mastering akhir loudnorm -14 LUFS / TP -1,5.
   ffmpeg -v error -y -i "$INST_USE" -i "$WORK/vokal-clone+$PITCH.wav" \
-    -filter_complex "[1:a]aresample=48000,highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=10:release=150:makeup=2,deesser=i=0.4:m=0.5:f=0.5,equalizer=f=3500:t=q:w=1:g=2,aecho=0.8:0.85:45:0.12,volume=2.5dB,asplit=2[v][vsc];[0:a]aresample=48000,volume=-2dB[i];[i][vsc]sidechaincompress=threshold=0.02:ratio=3:attack=20:release=250:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]" \
+    -filter_complex "[1:a]aresample=48000,highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=10:release=150:makeup=2,deesser=i=0.4:m=0.5:f=0.5,equalizer=f=3500:t=q:w=1:g=2,aecho=0.8:0.85:45:0.12,volume=0.5dB,asplit=2[v][vsc];[0:a]aresample=48000,volume=-0.5dB[i];[i][vsc]sidechaincompress=threshold=0.05:ratio=2:attack=20:release=250:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]" \
     -map "[a]" -ar 48000 "$OUT/contoh-$LABEL.wav"
   ffmpeg -v error -y -i "$OUT/contoh-$LABEL.wav" \
     -codec:a libmp3lame -b:a 320k "$OUT/contoh-$LABEL.mp3"
@@ -291,7 +293,7 @@ cp "$WORK/vokal-clone+0.wav" "$OUT/vokal-clone+0.wav"
 stage "qc"
 {
   echo "Uji cover clone VocalSet f8 e16 x Negoro Angin reff ${SEG_START}-$((SEG_START+SEG_DUR))s"
-  echo "protect=0.5 index_rate=0.75 f0=rmvpe presence=+2dB@3.5kHz vokal=+2.5dB musik=-2dB sidechain-ducking kompresor-lembut deesser-ringan reverb-halus loudnorm=-14LUFS/TP-1.5"
+  echo "protect=0.5 index_rate=0.75 f0=rmvpe presence=+2dB@3.5kHz vokal=+0.5dB musik=-0.5dB sidechain-ducking-ringan kompresor-lembut deesser-ringan reverb-halus loudnorm=-14LUFS/TP-1.5"
   echo "transpose instrumental varian A: $(cat "$WORK/transpose-method.txt" 2>/dev/null || echo tidak tercatat)"
   echo "-- keseimbangan vokal vs musik (volumedetect)"
   for f in "$WORK/vokal-clone+7.wav" "$WORK/vokal-clone+0.wav" "$INST_NAIK7" "$INST"; do
