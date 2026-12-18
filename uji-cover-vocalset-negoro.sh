@@ -34,6 +34,11 @@
 # sulit dinilai penyebabnya dan berisiko menggerus artikulasi. Risiko vibrato
 # konstan adalah bunyi goyang berlebihan, karena itu kedalamannya dipilih
 # paling tipis (default ffmpeg 0,5 jauh lebih kuat).
+# Warna vokal lebih bulat sedikit atas permintaan Anwar: kehangatan dada
+# low-shelf 200 Hz +1,2 dB, low-mid 300 Hz +0,8 dB dan 600 Hz +0,5 dB,
+# saturasi tanh sangat ringan, presence 3,5 kHz diturunkan +2 -> +1,2 dB
+# agar tidak tipis/tajam. Angka sengaja kecil supaya tidak boomy/mendem
+# dan artikulasi tetap jelas; highpass 80 Hz tetap membuang rumble bawah.
 # =============================================================================
 set -euo pipefail
 
@@ -66,7 +71,7 @@ package_output() {
   {
     echo "exit_code=$rc"
     echo "stage_terakhir=$STAGE"
-    echo "seg_start=$SEG_START seg_dur=$SEG_DUR varian=pitch7-musik-naik7,pitch0-nada-asli protect=0.5 index_rate=0.75 f0=rmvpe cengkok=vibrato-5.5Hz-depth0.06"
+    echo "seg_start=$SEG_START seg_dur=$SEG_DUR varian=pitch7-musik-naik7,pitch0-nada-asli protect=0.5 index_rate=0.75 f0=rmvpe cengkok=vibrato-5.5Hz-depth0.06 bulat=lowshelf200Hz+1.2dB,300Hz+0.8dB,600Hz+0.5dB,saturasi-tanh-ringan,presence3.5kHz+1.2dB"
     echo "elapsed_detik=$(( $(date +%s) - START_TS ))"
   } > "$OUT/STATUS.txt"
   rm -f "$OUT/uji-cover-vocalset-negoro.mp4"
@@ -283,9 +288,13 @@ for SPEC in "7 pitch7-musik-naik7 $INST_NAIK7" "0 pitch0-nada-asli $INST"; do
   #   0,05, ratio 2) agar musik tidak berdenyut.
   # - Lembut bening bersih: highpass 80 Hz, kompresor vokal lembut
   #   (threshold -18 dB, ratio 3, attack 10 ms, release 150 ms), de-esser
-  #   ringan, presence terkendali +2 dB @3,5 kHz (turun dari +3 dB agar
-  #   tidak kasar), reverb ruang kecil pendek wet rendah (aecho 45 ms,
+  #   ringan, presence terkendali +1,2 dB @3,5 kHz (turun dari +2 dB agar
+  #   tidak tipis/tajam), reverb ruang kecil pendek wet rendah (aecho 45 ms,
   #   decay 0,12, sekitar 10-15 persen) supaya lembut tanpa tenggelam.
+  # - Bulat sedikit: lowshelf 200 Hz +1,2 dB (kehangatan dada), peaking
+  #   300 Hz +0,8 dB dan 600 Hz +0,5 dB (low-mid), saturasi harmonik
+  #   sangat ringan asoftclip tanh threshold 0,92 param 0,5 oversample 2
+  #   sebelum kompresor. Semua angka kecil agar tidak boomy/mendem.
   # - Cengkok sedikit: vibrato=f=5.5:d=0.06 pada vokal clone saja, sebelum
   #   reverb agar goyangnya dihaluskan ruang. Frekuensi 5,5 Hz meniru
   #   getar vokal manusia; kedalaman 0,06 sangat tipis dibanding default
@@ -293,7 +302,7 @@ for SPEC in "7 pitch7-musik-naik7 $INST_NAIK7" "0 pitch0-nada-asli $INST"; do
   #   menggeser kesan kunci lagu. Berlaku sama di varian A dan B.
   # Mastering akhir loudnorm -14 LUFS / TP -1,5.
   ffmpeg -v error -y -i "$INST_USE" -i "$WORK/vokal-clone+$PITCH.wav" \
-    -filter_complex "[1:a]aresample=48000,highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=10:release=150:makeup=2,deesser=i=0.4:m=0.5:f=0.5,equalizer=f=3500:t=q:w=1:g=2,vibrato=f=5.5:d=0.06,aecho=0.8:0.85:45:0.12,volume=0.5dB,asplit=2[v][vsc];[0:a]aresample=48000,volume=-0.5dB[i];[i][vsc]sidechaincompress=threshold=0.05:ratio=2:attack=20:release=250:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]" \
+    -filter_complex "[1:a]aresample=48000,highpass=f=80,lowshelf=f=200:t=q:w=0.7:g=1.2,equalizer=f=300:t=q:w=0.9:g=0.8,equalizer=f=600:t=q:w=1:g=0.5,asoftclip=type=tanh:threshold=0.92:output=1:param=0.5:oversample=2,acompressor=threshold=-18dB:ratio=3:attack=10:release=150:makeup=2,deesser=i=0.4:m=0.5:f=0.5,equalizer=f=3500:t=q:w=1:g=1.2,vibrato=f=5.5:d=0.06,aecho=0.8:0.85:45:0.12,volume=0.5dB,asplit=2[v][vsc];[0:a]aresample=48000,volume=-0.5dB[i];[i][vsc]sidechaincompress=threshold=0.05:ratio=2:attack=20:release=250:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]" \
     -map "[a]" -ar 48000 "$OUT/contoh-$LABEL.wav"
   ffmpeg -v error -y -i "$OUT/contoh-$LABEL.wav" \
     -codec:a libmp3lame -b:a 320k "$OUT/contoh-$LABEL.mp3"
@@ -304,7 +313,7 @@ cp "$WORK/vokal-clone+0.wav" "$OUT/vokal-clone+0.wav"
 stage "qc"
 {
   echo "Uji cover clone VocalSet f8 e16 x Negoro Angin reff ${SEG_START}-$((SEG_START+SEG_DUR))s"
-  echo "protect=0.5 index_rate=0.75 f0=rmvpe cengkok=vibrato-5.5Hz-depth0.06-vokal-saja presence=+2dB@3.5kHz vokal=+0.5dB musik=-0.5dB sidechain-ducking-ringan kompresor-lembut deesser-ringan reverb-halus loudnorm=-14LUFS/TP-1.5"
+  echo "protect=0.5 index_rate=0.75 f0=rmvpe cengkok=vibrato-5.5Hz-depth0.06-vokal-saja bulat=lowshelf200Hz+1.2dB+300Hz+0.8dB+600Hz+0.5dB+saturasi-tanh-threshold0.92-param0.5 presence=+1.2dB@3.5kHz vokal=+0.5dB musik=-0.5dB sidechain-ducking-ringan kompresor-lembut deesser-ringan reverb-halus loudnorm=-14LUFS/TP-1.5"
   echo "transpose instrumental varian A: $(cat "$WORK/transpose-method.txt" 2>/dev/null || echo tidak tercatat)"
   echo "-- keseimbangan vokal vs musik (volumedetect)"
   for f in "$WORK/vokal-clone+7.wav" "$WORK/vokal-clone+0.wav" "$INST_NAIK7" "$INST"; do
