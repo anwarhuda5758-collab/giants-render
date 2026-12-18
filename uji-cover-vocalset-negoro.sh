@@ -60,6 +60,25 @@
 # jadi seraknya lebih terasa saat chorus mengikuti dinamika, sementara
 # verse tetap lembut dan ekspresi sedih-rindu tanpa berteriak dijaga
 # kompresor ringan + alimiter vokal 0,89 yang sudah ada.
+# Nada empuk tidak kaku (Anwar setelah Render #99: masih kaku, kurang
+# lembut nadanya, nadanya yang empuk): serak rock diturunkan jauh agar
+# tidak kasar/kaku -- blend grit verse -18 -> -26 dB dan chorus -11 ->
+# -19 dB (8 dB lebih rendah), pre-drive +6 -> +2 dB, asoftclip grit
+# threshold 0,45 -> 0,65 param 1,4 -> 0,8 output 0,7 -> 0,6, EQ grit
+# 1800 Hz +1,8 -> +0,7 dB, presence rock 2800 Hz +1,2 -> +0,4 dB,
+# lowpass grit 4200 -> 3200 Hz. Presence bersih 3,5 kHz +1,2 -> +0,6 dB
+# dan nasal 1000 Hz +0,6 -> +0,3 dB, 1200 Hz +0,4 -> +0,2 dB diperhalus;
+# lowpass satu kutub 10 kHz di ujung atas jalur bersih melembutkan sisi
+# tajam tanpa menggerus artikulasi. Attack kompresor 10 -> 35 ms dan
+# release 150 -> 250 ms, ratio 2 -> 1,6, threshold -16 -> -18 dB,
+# makeup 1,5 -> 1,2 agar transien vokal tidak kaku. Reverb sedikit
+# lebih panjang dan hangat: aecho dua tap 55|110 ms decay 0,14|0,07
+# (dari satu tap 45 ms decay 0,12). Warna bulat ditambah sangat tipis:
+# lowshelf 200 Hz +1,2 -> +1,6 dB, 300 Hz +0,8 -> +1,0 dB, 600 Hz
+# +0,5 -> +0,7 dB; saturasi bersih diperingan threshold 0,92 -> 0,95
+# param 0,5 -> 0,35; de-esser i 0,4 -> 0,5. Artikulasi jelas santai,
+# dinamika verse lembut chorus naik tanpa berteriak, dan vibrato minim
+# nada lurus tetap. Berlaku sama varian A/B.
 # =============================================================================
 set -euo pipefail
 
@@ -92,7 +111,7 @@ package_output() {
   {
     echo "exit_code=$rc"
     echo "stage_terakhir=$STAGE"
-    echo "seg_start=$SEG_START seg_dur=$SEG_DUR varian=pitch7-musik-naik7,pitch0-nada-asli protect=0.5 index_rate=0.75 f0=rmvpe vibrato-minim=5.5Hz-depth0.02-nada-lurus dinamika=verse-1.5dB-ke-chorus+0.5dB-ramp22-32s-chorus-di30s musik=verse-1.0dB-ke-chorus-0.3dB kompresor-ratio2 alimiter-vokal0.89 bulat=lowshelf200Hz+1.2dB,300Hz+0.8dB,600Hz+0.5dB,saturasi-tanh-ringan,presence3.5kHz+1.2dB nasal-tipis=1000Hz+0.6dB-Q1.2,1200Hz+0.4dB-Q1.4 artikulasi=protect0.5-jelas-santai serak-rock=grit-paralel-mid350-4200Hz,1800Hz+1.8dB,predrive+6dB,tanh-threshold0.45-param1.4-oversample4-output0.7,2800Hz+1.2dB,blend-verse-18dB-ke-chorus-11dB-ramp22-32s"
+    echo "seg_start=$SEG_START seg_dur=$SEG_DUR varian=pitch7-musik-naik7,pitch0-nada-asli protect=0.5 index_rate=0.75 f0=rmvpe vibrato-minim=5.5Hz-depth0.02-nada-lurus dinamika=verse-1.5dB-ke-chorus+0.5dB-ramp22-32s-chorus-di30s musik=verse-1.0dB-ke-chorus-0.3dB kompresor-ratio1.6-attack35ms-release250ms alimiter-vokal0.89 empuk=bulat-lowshelf200Hz+1.6dB,300Hz+1.0dB,600Hz+0.7dB,saturasi-tanh-threshold0.95-param0.35,presence3.5kHz+0.6dB,lowpass1kutub10kHz nasal-halus=1000Hz+0.3dB-Q1.2,1200Hz+0.2dB-Q1.4 artikulasi=protect0.5-jelas-santai serak-empuk=grit-paralel-mid350-3200Hz,1800Hz+0.7dB,predrive+2dB,tanh-threshold0.65-param0.8-oversample4-output0.6,2800Hz+0.4dB,blend-verse-26dB-ke-chorus-19dB-ramp22-32s reverb-hangat=aecho55|110ms-decay0.14|0.07"
     echo "elapsed_detik=$(( $(date +%s) - START_TS ))"
   } > "$OUT/STATUS.txt"
   rm -f "$OUT/uji-cover-vocalset-negoro.mp4"
@@ -309,41 +328,45 @@ for SPEC in "7 pitch7-musik-naik7 $INST_NAIK7" "0 pitch0-nada-asli $INST"; do
   #   tanpa lompatan. Musik mengikuti halus verse -1,0 dB ke chorus
   #   -0,3 dB ramp yang sama. Sidechain ducking ringan (threshold 0,05,
   #   ratio 2) tetap agar musik tidak berdenyut.
-  # - Lembut bening bersih: highpass 80 Hz, kompresor vokal diperingan
-  #   (threshold -16 dB, ratio 2, attack 10 ms, release 150 ms, makeup
-  #   1,5) agar dinamika verse-chorus tidak diratakan, puncak vokal
-  #   dibatasi alimiter limit 0,89 supaya emosi naik tanpa berteriak,
-  #   de-esser
-  #   ringan, presence terkendali +1,2 dB @3,5 kHz (turun dari +2 dB agar
-  #   tidak tipis/tajam), reverb ruang kecil pendek wet rendah (aecho 45 ms,
-  #   decay 0,12, sekitar 10-15 persen) supaya lembut tanpa tenggelam.
-  # - Bulat sedikit: lowshelf 200 Hz +1,2 dB (kehangatan dada), peaking
-  #   300 Hz +0,8 dB dan 600 Hz +0,5 dB (low-mid), resonansi nasal tipis
-  #   peaking 1000 Hz +0,6 dB Q1,2 dan 1200 Hz +0,4 dB Q1,4 (karakter umum
-  #   rekaman era awal, bukan meniru penyanyi tertentu; sangat sedikit
-  #   agar tidak honky/sengau), saturasi harmonik
-  #   sangat ringan asoftclip tanh threshold 0,92 param 0,5 oversample 2
-  #   sebelum kompresor. Semua angka kecil agar tidak boomy/mendem.
+  # - Empuk tidak kaku (Anwar setelah #99): kompresor vokal attack
+  #   diperlambat 10 -> 35 ms, release 150 -> 250 ms, ratio 2 -> 1,6,
+  #   threshold -16 -> -18 dB, makeup 1,5 -> 1,2 agar transien tidak
+  #   kaku dan dinamika verse-chorus tidak diratakan; puncak vokal tetap
+  #   dibatasi alimiter limit 0,89 supaya emosi naik tanpa berteriak.
+  #   De-esser i 0,4 -> 0,5, presence diperhalus +1,2 -> +0,6 dB
+  #   @3,5 kHz, lowpass satu kutub 10 kHz di jalur bersih melembutkan
+  #   ujung atas tanpa menggerus artikulasi. Reverb sedikit lebih
+  #   panjang dan hangat: aecho dua tap 55|110 ms decay 0,14|0,07
+  #   (dari satu tap 45 ms decay 0,12), tetap wet rendah agar tidak
+  #   tenggelam.
+  # - Bulat ditambah sangat tipis: lowshelf 200 Hz +1,6 dB (kehangatan
+  #   dada), peaking 300 Hz +1,0 dB dan 600 Hz +0,7 dB (low-mid),
+  #   resonansi nasal diperhalus peaking 1000 Hz +0,3 dB Q1,2 dan
+  #   1200 Hz +0,2 dB Q1,4 (karakter umum rekaman era awal, bukan
+  #   meniru penyanyi tertentu), saturasi harmonik diperingan asoftclip
+  #   tanh threshold 0,95 param 0,35 oversample 2 sebelum kompresor.
+  #   Semua angka kecil agar tidak boomy/mendem.
   # - Vibrato relatif minim (arahan Anwar, nada lurus): vibrato=f=5.5:d=0.02
   #   pada vokal clone saja, sebelum reverb. Kedalaman turun drastis dari
   #   0,06 ke 0,02 sehingga nyaris nada lurus; cengkok tipis yang tersisa
   #   dari ornamen vokal sumber, bukan goyangan konstan. Berlaku sama A/B.
-  # - Serak rock sedikit-sedang (permintaan Anwar): setelah EQ bulat/nasal
-  #   dan vibrato, vokal dipecah dua. Jalur bersih tetap saturasi tanh
-  #   sangat ringan threshold 0,92 param 0,5 + kompresor/de-esser/presence
-  #   agar artikulasi lirik jelas. Jalur grit paralel khusus midrange:
-  #   highpass 350 Hz, lowpass 4200 Hz, peaking 1800 Hz +1,8 dB Q0,9,
-  #   pre-drive volume +6 dB, asoftclip tanh threshold 0,45 output 0,7
-  #   param 1,4 oversample 4, presence rock 2800 Hz +1,2 dB Q1. Blend
-  #   grit diotomasi verse -18 dB naik halus ke chorus -11 dB ramp detik
-  #   22-32 contoh, jadi serak lebih terasa di chorus mengikuti dinamika
-  #   tanpa distorsi hancur dan tanpa berteriak. Kedua jalur dicampur
-  #   sebelum reverb/gain dinamika/alimiter yang sama. Berlaku sama A/B.
+  # - Serak rock diturunkan jauh jadi empuk (Anwar setelah #99: masih
+  #   kaku): setelah EQ bulat/nasal dan vibrato, vokal dipecah dua.
+  #   Jalur bersih saturasi tanh threshold 0,95 param 0,35 +
+  #   kompresor/de-esser/presence halus agar artikulasi lirik jelas.
+  #   Jalur grit paralel khusus midrange lebih sempit dan ringan:
+  #   highpass 350 Hz, lowpass 3200 Hz, peaking 1800 Hz +0,7 dB Q0,9,
+  #   pre-drive volume +2 dB, asoftclip tanh threshold 0,65 output 0,6
+  #   param 0,8 oversample 4, presence rock 2800 Hz +0,4 dB Q1. Blend
+  #   grit diotomasi verse -26 dB naik halus ke chorus -19 dB ramp detik
+  #   22-32 contoh (8 dB di bawah #99), jadi sisa serak hanya terasa
+  #   tipis di chorus, tidak kasar/kaku, tanpa berteriak. Kedua jalur
+  #   dicampur sebelum reverb/gain dinamika/alimiter yang sama. A/B sama.
   # Mastering akhir loudnorm -14 LUFS / TP -1,5. Guard durasi
   # asetpts+apad+atrim setelah loudnorm memastikan hasil tepat SEG_DUR
   # detik (rantai loudnorm/limiter dapat menggeser timestamp ~15 ms).
   ffmpeg -v error -y -i "$INST_USE" -i "$WORK/vokal-clone+$PITCH.wav" \
-    -filter_complex "[1:a]aresample=48000,highpass=f=80,lowshelf=f=200:t=q:w=0.7:g=1.2,equalizer=f=300:t=q:w=0.9:g=0.8,equalizer=f=600:t=q:w=1:g=0.5,equalizer=f=1000:t=q:w=1.2:g=0.6,equalizer=f=1200:t=q:w=1.4:g=0.4,vibrato=f=5.5:d=0.02,asplit=2[dry][gritsrc];[dry]asoftclip=type=tanh:threshold=0.92:output=1:param=0.5:oversample=2,acompressor=threshold=-16dB:ratio=2:attack=10:release=150:makeup=1.5,deesser=i=0.4:m=0.5:f=0.5,equalizer=f=3500:t=q:w=1:g=1.2[dryv];[gritsrc]highpass=f=350,lowpass=f=4200,equalizer=f=1800:t=q:w=0.9:g=1.8,volume=6dB,asoftclip=type=tanh:threshold=0.45:output=0.7:param=1.4:oversample=4,equalizer=f=2800:t=q:w=1:g=1.2,volume='pow(10\,if(lt(t\,22)\,-18\,if(gt(t\,32)\,-11\,-18+7*(t-22)/10))/20)':eval=frame[grit];[dryv][grit]amix=inputs=2:duration=first:normalize=0,aecho=0.8:0.85:45:0.12,volume='pow(10\,if(lt(t\,22)\,-1.5\,if(gt(t\,32)\,0.5\,-1.5+2*(t-22)/10))/20)':eval=frame,alimiter=limit=0.89:level=false:latency=true,asplit=2[v][vsc];[0:a]aresample=48000,volume='pow(10\,if(lt(t\,22)\,-1\,if(gt(t\,32)\,-0.3\,-1+0.7*(t-22)/10))/20)':eval=frame[i];[i][vsc]sidechaincompress=threshold=0.05:ratio=2:attack=20:release=250:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,asetpts=N/SR/TB,apad=whole_dur=$SEG_DUR,atrim=0:$SEG_DUR[a]" \
+    -filter_complex "[1:a]aresample=48000,highpass=f=80,lowshelf=f=200:t=q:w=0.7:g=1.6,equalizer=f=300:t=q:w=0.9:g=1.0,equalizer=f=600:t=q:w=1:g=0.7,equalizer=f=1000:t=q:w=1.2:g=0.3,equalizer=f=1200:t=q:w=1.4:g=0.2,vibrato=f=5.5:d=0.02,asplit=2[dry][gritsrc];[dry]asoftclip=type=tanh:threshold=0.95:output=1:param=0.35:oversample=2,acompressor=threshold=-18dB:ratio=1.6:attack=35:release=250:makeup=1.2,deesser=i=0.5:m=0.5:f=0.5,equalizer=f=3500:t=q:w=1:g=0.6,lowpass=f=10000:poles=1[dryv];[gritsrc]highpass=f=350,lowpass=f=3200,equalizer=f=1800:t=q:w=0.9:g=0.7,volume=2dB,asoftclip=type=tanh:threshold=0.65:output=0.6:param=0.8:oversample=4,equalizer=f=2800:t=q:w=1:g=0.4,volume='pow(10\,if(lt(t\,22)\,-26\,if(gt(t\,32)\,-19\,-26+7*(t-22)/10))/20)':eval=frame[grit];[dryv][grit]amix=inputs=2:duration=first:normalize=0,aecho=0.8:0.85:55|110:0.14|0.07,volume='pow(10\,if(lt(t\,22)\,-1.5\,if(gt(t\,32)\,0.5\,-1.5+2*(t-22)/10))/20)':eval=frame,alimiter=limit=0.89:level=false:latency=true,asplit=2[v][vsc];[0:a]aresample=48000,volume='pow(10\,if(lt(t\,22)\,-1\,if(gt(t\,32)\,-0.3\,-1+0.7*(t-22)/10))/20)':eval=frame[i];[i][vsc]sidechaincompress=threshold=0.05:ratio=2:attack=20:release=250:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,asetpts=N/SR/TB,apad=whole_dur=$SEG_DUR,atrim=0:$SEG_DUR[a]" \
     -map "[a]" -ar 48000 "$OUT/contoh-$LABEL.wav"
   ffmpeg -v error -y -i "$OUT/contoh-$LABEL.wav" \
     -codec:a libmp3lame -b:a 320k "$OUT/contoh-$LABEL.mp3"
@@ -354,7 +377,7 @@ cp "$WORK/vokal-clone+0.wav" "$OUT/vokal-clone+0.wav"
 stage "qc"
 {
   echo "Uji cover clone VocalSet f8 e16 x Negoro Angin verse-chorus ${SEG_START}-$((SEG_START+SEG_DUR))s (chorus masuk 58s lagu = detik 30 contoh, ramp dinamika 22-32s)"
-  echo "protect=0.5 index_rate=0.75 f0=rmvpe vibrato-minim=5.5Hz-depth0.02-nada-lurus dinamika-vokal=verse-1.5dB-ke-chorus+0.5dB-ramp22-32s musik=verse-1.0dB-ke-chorus-0.3dB kompresor-ratio2 alimiter-vokal0.89 bulat=lowshelf200Hz+1.2dB+300Hz+0.8dB+600Hz+0.5dB+saturasi-tanh-threshold0.92-param0.5 nasal-tipis=1000Hz+0.6dB-Q1.2+1200Hz+0.4dB-Q1.4 artikulasi=protect0.5-jelas-santai presence-lembut=+1.2dB@3.5kHz sidechain-ducking-ringan deesser-ringan reverb-halus serak-rock=grit-paralel-mid350-4200Hz+1800Hz+1.8dB-Q0.9+predrive+6dB+tanh-threshold0.45-param1.4-oversample4-output0.7+2800Hz+1.2dB-Q1+blend-verse-18dB-ke-chorus-11dB-ramp22-32s loudnorm=-14LUFS/TP-1.5"
+  echo "protect=0.5 index_rate=0.75 f0=rmvpe vibrato-minim=5.5Hz-depth0.02-nada-lurus dinamika-vokal=verse-1.5dB-ke-chorus+0.5dB-ramp22-32s musik=verse-1.0dB-ke-chorus-0.3dB kompresor-ratio1.6-attack35ms-release250ms-threshold-18dB-makeup1.2 alimiter-vokal0.89 empuk-dari-99=grit-blend-verse-18-ke--26dB-chorus-11-ke--19dB+predrive+6-ke-+2dB+tanh-threshold0.45-ke-0.65-param1.4-ke-0.8-output0.7-ke-0.6+grit1800Hz+1.8-ke-+0.7dB+rock2800Hz+1.2-ke-+0.4dB+grit-lowpass4200-ke-3200Hz bulat=lowshelf200Hz+1.6dB+300Hz+1.0dB+600Hz+0.7dB+saturasi-tanh-threshold0.95-param0.35 nasal-halus=1000Hz+0.3dB-Q1.2+1200Hz+0.2dB-Q1.4 artikulasi=protect0.5-jelas-santai presence-halus=+0.6dB@3.5kHz lowpass-bersih=1kutub10kHz sidechain-ducking-ringan deesser-i0.5 reverb-hangat=aecho55|110ms-decay0.14|0.07 serak-empuk=grit-paralel-mid350-3200Hz+1800Hz+0.7dB-Q0.9+predrive+2dB+tanh-threshold0.65-param0.8-oversample4-output0.6+2800Hz+0.4dB-Q1+blend-verse-26dB-ke-chorus-19dB-ramp22-32s loudnorm=-14LUFS/TP-1.5"
   echo "transpose instrumental varian A: $(cat "$WORK/transpose-method.txt" 2>/dev/null || echo tidak tercatat)"
   echo "-- keseimbangan vokal vs musik (volumedetect)"
   for f in "$WORK/vokal-clone+7.wav" "$WORK/vokal-clone+0.wav" "$INST_NAIK7" "$INST"; do
