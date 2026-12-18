@@ -248,12 +248,19 @@ ffmpeg -v error -y -f concat -safe 0 -i "$WORK/concat-clone.txt" -c:a pcm_s16le 
 [ -s "$WORK/vokal-clone-melayu-b.wav" ] || { echo "ABORT: vokal clone kosong"; exit 1; }
 ffprobe -v error -show_entries format=duration -of csv=p=0 "$WORK/vokal-clone-melayu-b.wav"
 
-stage "mix-mastering-melayu-b"
-# Filter PERSIS contoh B Render #102; ramp dinamika umum 60-70s
-# (energi sumber terukur naik di sekitar 70-80s; struktur persis
-# chorus tidak diverifikasi dengar, jadi ramp umum dicatat apa adanya).
+stage "mix-mastering-melayu-b-vokal-naik"
+# Revisi Anwar 19 Des: vokal masih kurang kedengaran. Dari setelan B
+# sebelumnya gain vokal +2 dB (verse -0,5 -> +1,5 dB, chorus +2,4 ->
+# +4,4 dB), musik -1 dB (verse -1,8 -> -2,8 dB, chorus -0,4 -> -1,4 dB),
+# selisih vokal-musik bertambah 3 dB. Sidechain diperkuat halus:
+# threshold 0,03 -> 0,02, ratio 2,5 -> 3,0, attack 20 -> 15 ms,
+# release tetap 300 ms. Ramp volume vokal SESUDAH alimiter supaya
+# kenaikan terdengar dan tidak diratakan limiter; headroom aman karena
+# mix akhir tetap -9 dB pra-mastering. Resonansi dada, vibrato
+# ekspresif, de-esser, lowpass lembut, reverb hangat tidak diubah agar
+# tetap lembut empuk dan artikulasi jelas. Ramp dinamika umum 60-70s.
 ffmpeg -v error -y -i "$INST_TURUN2" -i "$WORK/vokal-clone-melayu-b.wav" \
-  -filter_complex "[1:a]aresample=48000,highpass=f=70,lowshelf=f=160:t=q:w=0.7:g=2.5,equalizer=f=250:t=q:w=0.9:g=1.8,equalizer=f=400:t=q:w=1:g=1.2,equalizer=f=600:t=q:w=1:g=0.7,vibrato=f=5.2:d=0.05,asoftclip=type=tanh:threshold=0.90:output=1:param=0.45:oversample=2,acompressor=threshold=-18dB:ratio=1.6:attack=40:release=300:makeup=1.3,deesser=i=0.6:m=0.5:f=0.5,equalizer=f=3000:t=q:w=1:g=0.5,lowpass=f=8000:poles=1,aecho=0.8:0.85:75|150:0.19|0.10,volume='pow(10\,if(lt(t+$PROC_START\,60)\,-0.5\,if(gt(t+$PROC_START\,70)\,2.4\,-0.5+2.9*(t+$PROC_START-60)/10))/20)':eval=frame,alimiter=limit=0.89:level=false:latency=true,asplit=2[v][vsc];[0:a]aresample=48000,volume='pow(10\,if(lt(t+$PROC_START\,60)\,-1.8\,if(gt(t+$PROC_START\,70)\,-0.4\,-1.8+1.4*(t+$PROC_START-60)/10))/20)':eval=frame[i];[i][vsc]sidechaincompress=threshold=0.03:ratio=2.5:attack=20:release=300:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,volume=-9dB,asetpts=N/SR/TB,atrim=$PAD_LEFT:$(python3 -c "print($PAD_LEFT+$SEG_DUR+$TAIL)"),asetpts=N/SR/TB[a]" \
+  -filter_complex "[1:a]aresample=48000,highpass=f=70,lowshelf=f=160:t=q:w=0.7:g=2.5,equalizer=f=250:t=q:w=0.9:g=1.8,equalizer=f=400:t=q:w=1:g=1.2,equalizer=f=600:t=q:w=1:g=0.7,vibrato=f=5.2:d=0.05,asoftclip=type=tanh:threshold=0.90:output=1:param=0.45:oversample=2,acompressor=threshold=-18dB:ratio=1.6:attack=40:release=300:makeup=1.3,deesser=i=0.6:m=0.5:f=0.5,equalizer=f=3000:t=q:w=1:g=0.5,lowpass=f=8000:poles=1,aecho=0.8:0.85:75|150:0.19|0.10,alimiter=limit=0.89:level=false:latency=true,volume='pow(10\,if(lt(t+$PROC_START\,60)\,1.5\,if(gt(t+$PROC_START\,70)\,4.4\,1.5+2.9*(t+$PROC_START-60)/10))/20)':eval=frame,asplit=2[v][vsc];[0:a]aresample=48000,volume='pow(10\,if(lt(t+$PROC_START\,60)\,-2.8\,if(gt(t+$PROC_START\,70)\,-1.4\,-2.8+1.4*(t+$PROC_START-60)/10))/20)':eval=frame[i];[i][vsc]sidechaincompress=threshold=0.02:ratio=3.0:attack=15:release=300:makeup=1[iduck];[iduck][v]amix=inputs=2:duration=first:normalize=0,volume=-9dB,asetpts=N/SR/TB,atrim=$PAD_LEFT:$(python3 -c "print($PAD_LEFT+$SEG_DUR+$TAIL)"),asetpts=N/SR/TB[a]" \
   -map "[a]" -ar 48000 "$OUT/bintang-seg$SEG_IDX-mix.wav"
 cp "$OUT/bintang-seg$SEG_IDX-mix.wav" "$WORK/cover-audio-master.wav"
 
@@ -440,7 +447,7 @@ ffmpeg -y -v error -stats \
 
 stage "qc"
 {
-  echo "Segmen $SEG_IDX cover Bintang di Surga pop indo vokal pria Melayu B pitch -2 musik -2, global $SEG_START +$SEG_DUR dari $TOTAL_DUR, mix -9dB pra-mastering"
+  echo "Segmen $SEG_IDX cover Bintang di Surga pop indo vokal pria Melayu B pitch -2 musik -2 REVISI vokal +2dB musik -1dB sidechain 0.02/3.0/15ms, global $SEG_START +$SEG_DUR dari $TOTAL_DUR, mix -9dB pra-mastering"
   echo "transpose: $(cat "$WORK/transpose-method.txt")"
   ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate -of default=noprint_wrappers=1 "$OUT/bintang-seg$SEG_IDX.mp4"
   echo "-- loudnorm terukur audio cover"
