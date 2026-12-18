@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# =============================================================================
+# uji-cover-vocalset-negoro.sh
+# Uji cover clone pertama: model VocalSet f8 (e16) x Negoro Angin, contoh
+# 75 detik bagian reff, di GitHub Actions (CPU). JANGAN jalankan lokal/VPS.
+#
+# Input WAJIB diisi sebelum dispatch (edit nilai default di bawah, atau env):
+#   MODEL_URL / MODEL_SHA256 / MODEL_SIZE  : vocalset-f8-wanita_e16_s832.pth
+#   INDEX_URL / INDEX_SHA256 / INDEX_SIZE  : added_IVF713...v2.index
+#   AUDIO_URL / AUDIO_SHA256 / AUDIO_SIZE  : negoro-angin-asli.mp3
+# URL = link unduh langsung (Drive anyone-with-link pola uc?export=download).
+# Model+index TIDAK di-commit ke repo; diunduh saat job jalan dan diverifikasi
+# ukuran + sha256 sebelum dipakai. Gagal verifikasi = berhenti terlihat.
+#
+# Hasil: output/uji-cover-vocalset-negoro.mp4 (ZIP di ekor MP4, pola artifact
+# workflow Render yang hanya menangkap output/**/*.mp4) berisi:
+#   contoh-pitch+7.mp3/.wav, contoh-pitch+12.mp3/.wav, vokal-clone+7.wav,
+#   qc-uji-cover.txt, SHA256SUMS.txt, STATUS.txt
+# Dua varian pitch supaya Anwar bisa membandingkan nada wanita f8:
+#   +7 semitone  : kompromi, vokal pria dangdut sudah tinggi; risiko artefak
+#                  dan suara "chipmunk" lebih kecil, artikulasi lebih aman.
+#   +12 semitone : satu oktaf, standar pria->wanita di RVC; warna wanita
+#                  paling terasa tapi risiko artefak/formant paling besar.
+# Setelan artikulasi dari pelajaran run #44: protect=0.5, index_rate=0.75
+# (index sekarang ADA, dulu tidak), presence +3 dB di 3,5 kHz, tanpa reverb
+# tambahan supaya artikulasi dinilai apa adanya.
+# =============================================================================
+set -euo pipefail
+
+MODEL_URL="${MODEL_URL:-https://drive.usercontent.google.com/download?id=11WKtOZ3Ir8lrzCnApPeCzM5s9GdrvidP&export=download&confirm=t}"
+MODEL_SHA256="${MODEL_SHA256:-84a90cd9e87fd6389960e9c60b2c7b0feb3e0d5bde0f98be1d5b6d04b3ee4057}"
+MODEL_SIZE="${MODEL_SIZE:-55226660}"
+INDEX_URL="${INDEX_URL:-https://drive.usercontent.google.com/download?id=1fC3fj4lfvgVCZxBnmI03L8XaujjwDTnd&export=download&confirm=t}"
+INDEX_SHA256="${INDEX_SHA256:-2fc2b2cca53c83d57f8f3c988957184566ce18123b47e282c6d3541608b3f8fb}"
+INDEX_SIZE="${INDEX_SIZE:-87952619}"
+AUDIO_URL="${AUDIO_URL:-https://drive.usercontent.google.com/download?id=1GOQfcjZ2LXBCvGd614hpMBYjNxsXNp0p&export=download&confirm=t}"
+AUDIO_SHA256="${AUDIO_SHA256:-ebb0949cfb4bb103e20230ddfbf60af5e9f73af972a067517e4fd4f97ee59f48}"
+AUDIO_SIZE="${AUDIO_SIZE:-6186882}"
+SEG_START="${SEG_START:-58}"      # detik; 58-133 = hook/reff (pola teaser Shorts)
+SEG_DUR="${SEG_DUR:-75}"
+RVC_COMMIT="${RVC_COMMIT:-81eed5e8f68b6bed1789f682fe78cdd324495afc}"
+HF_REVISION="${HF_REVISION:-e6d0c1a17da07c33557852f9dfa2bd44cc75737d}"
+
+WORK="${WORK:-$PWD/uji-cover-work}"
+OUT="${OUT:-$PWD/output}"
+mkdir -p "$WORK" "$OUT"
+START_TS="$(date +%s)"
+STAGE="setup"
+stage() { STAGE="$1"; echo "== [$STAGE] elapsed=$(( $(date +%s) - START_TS ))s =="; }
+
+package_output() {
+  rc=$?
+  trap - EXIT
+  set +e
+  mkdir -p "$OUT"
+  {
+    echo "exit_code=$rc"
+    echo "stage_terakhir=$STAGE"
+    echo "seg_start=$SEG_START seg_dur=$SEG_DUR pitch_varian=+7,+12 protect=0.5 index_rate=0.75 f0=rmvpe"
+    echo "elapsed_detik=$(( $(date +%s) - START_TS ))"
+  } > "$OUT/STATUS.txt"
+  rm -f "$OUT/uji-cover-vocalset-negoro.mp4"
+  (cd "$OUT" && sha256sum -- * > SHA256SUMS.txt) 2>/dev/null
+  tmp_mp4="$(mktemp --suffix=.mp4)"; tmp_zip="$(mktemp --suffix=.zip)"
+  if command -v ffmpeg >/dev/null 2>&1; then
+    ffmpeg -v error -y -f lavfi -i color=c=black:s=320x240:r=1:d=1 \
+      -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=48000 \
+      -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest \
+      -movflags +faststart "$tmp_mp4" 2>/dev/null
+  fi
+  python3 - "$tmp_zip" "$OUT" <<'PYEOF'
+import os, sys, zipfile
+zip_path, out_dir = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+    for name in sorted(os.listdir(out_dir)):
+        path = os.path.join(out_dir, name)
+        if os.path.isfile(path) and not name.endswith(".mp4"):
+            z.write(path, name)
+PYEOF
+  cat "$tmp_mp4" "$tmp_zip" > "$OUT/uji-cover-vocalset-negoro.mp4"
+  ls -lh "$OUT"
+  exit "$rc"
+}
+trap package_output EXIT
+
+# ---- 0. Validasi input sebelum unduhan apa pun ------------------------------
+for v in MODEL_URL MODEL_SHA256 INDEX_URL INDEX_SHA256 AUDIO_URL; do
+  case "${!v}" in
+    ISI_*) echo "ABORT: $v belum diisi. Isi URL/sha256 Drive dulu sebelum dispatch."; exit 1 ;;
+  esac
+done
+
+download_checked() { # url dest size sha256 label
+  echo "-- unduh $5"
+  curl -fL --retry 3 -o "$2" "$1"
+  actual_size="$(stat -c%s "$2")"
+  [ "$actual_size" = "$3" ] || { echo "ABORT $5: ukuran $actual_size != $3"; exit 1; }
+  echo "$4  $2" | sha256sum -c - || { echo "ABORT $5: sha256 tidak cocok"; exit 1; }
+}
+
+cd "$WORK"
+stage "unduh-input"
+download_checked "$MODEL_URL" vocalset-f8-wanita_e16_s832.pth "$MODEL_SIZE" "$MODEL_SHA256" "model e16"
+download_checked "$INDEX_URL" added_IVF713_Flat_nprobe_1_vocalset-f8-wanita_v2.index "$INDEX_SIZE" "$INDEX_SHA256" "index"
+download_checked "$AUDIO_URL" negoro-angin-asli.mp3 "$AUDIO_SIZE" "$AUDIO_SHA256" "audio Negoro Angin"
+
+stage "install-dependensi"
+sudo apt-get update -qq
+sudo apt-get install -y -qq ffmpeg unzip libsndfile1 libportaudio2 python3.12-venv >/dev/null
+python3.12 -m venv .venv
+# shellcheck disable=SC1091
+source .venv/bin/activate
+python -m pip install -q --upgrade pip setuptools wheel
+
+if [ ! -d rvc/.git ]; then
+  git init -q rvc && cd rvc
+  git remote add origin https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI.git
+  git fetch -q --depth 1 origin "$RVC_COMMIT"
+  git checkout -q FETCH_HEAD
+  cd ..
+fi
+cd rvc
+[ "$(git rev-parse HEAD)" = "$RVC_COMMIT" ] || { echo "Commit RVC tidak cocok, berhenti."; exit 1; }
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
+grep -vE '^--(extra-)?index-url' requirments_cpu_py312.txt > /tmp/req-cpu.txt
+python -m pip install -q -r /tmp/req-cpu.txt \
+  --index-url https://pypi.org/simple \
+  --extra-index-url https://download.pytorch.org/whl/cpu
+python -m pip install -q "huggingface_hub>=0.24" "demucs>=4.0"
+python -c "import torch; print('torch', torch.__version__, 'cuda?', torch.cuda.is_available())"
+
+# CLI inferensi upstream: lokasi bisa tools/infer_cli.py atau infer_cli.py.
+INFER_CLI=""
+for cand in tools/infer_cli.py infer_cli.py; do
+  [ -f "$cand" ] && INFER_CLI="$cand" && break
+done
+[ -n "$INFER_CLI" ] || { echo "ABORT: infer_cli.py tidak ditemukan di commit ini"; ls; exit 1; }
+echo "infer CLI: $INFER_CLI"
+python "$INFER_CLI" --help | head -n 40
+
+stage "unduh-pretrained"
+mkdir -p assets/weights assets/indices logs
+hf download lj1995/VoiceConversionWebUI --revision "$HF_REVISION" \
+  --include "hubert_base/*" --local-dir assets >/dev/null
+hf download lj1995/VoiceConversionWebUI rmvpe.pt --revision "$HF_REVISION" \
+  --local-dir assets/rmvpe >/dev/null
+for f in assets/hubert_base/pytorch_model.bin assets/rmvpe/rmvpe.pt; do
+  [ -s "$f" ] || { echo "File pretrained hilang: $f"; exit 1; }
+done
+cp "$WORK/vocalset-f8-wanita_e16_s832.pth" assets/weights/
+cp "$WORK/added_IVF713_Flat_nprobe_1_vocalset-f8-wanita_v2.index" assets/indices/
+
+stage "potong-reff"
+ffmpeg -v error -y -ss "$SEG_START" -t "$SEG_DUR" -i "$WORK/negoro-angin-asli.mp3" \
+  -ar 44100 -ac 2 "$WORK/reff.wav"
+ffprobe -v error -show_entries format=duration -of csv=p=0 "$WORK/reff.wav"
+
+stage "demucs"
+python -m demucs --two-stems vocals -n htdemucs -o "$WORK/separated" "$WORK/reff.wav"
+VOCALS="$WORK/separated/htdemucs/reff/vocals.wav"
+INST="$WORK/separated/htdemucs/reff/no_vocals.wav"
+[ -s "$VOCALS" ] && [ -s "$INST" ] || { echo "ABORT: hasil Demucs tidak lengkap"; find "$WORK/separated" -type f; exit 1; }
+
+for PITCH in 7 12; do
+  stage "rvc-inferensi-pitch+$PITCH"
+  python "$INFER_CLI" \
+    --f0up_key "$PITCH" \
+    --input_path "$VOCALS" \
+    --index_path "$PWD/assets/indices/added_IVF713_Flat_nprobe_1_vocalset-f8-wanita_v2.index" \
+    --f0method rmvpe \
+    --opt_path "$WORK/vokal-clone+$PITCH.wav" \
+    --model_name vocalset-f8-wanita_e16_s832.pth \
+    --index_rate 0.75 \
+    --device cpu \
+    --is_half False \
+    --filter_radius 3 \
+    --resample_sr 0 \
+    --rms_mix_rate 0.25 \
+    --protect 0.5
+  [ -s "$WORK/vokal-clone+$PITCH.wav" ] || { echo "ABORT: vokal clone +$PITCH kosong"; exit 1; }
+
+  stage "mix-mastering-pitch+$PITCH"
+  # Vokal clone: presence +3 dB @3,5kHz (pelajaran run #44), tanpa reverb.
+  # Mix dengan instrumental, lalu loudnorm -14 LUFS / TP -1,5.
+  ffmpeg -v error -y -i "$INST" -i "$WORK/vokal-clone+$PITCH.wav" \
+    -filter_complex "[1:a]equalizer=f=3500:t=q:w=1:g=3,aresample=48000[v];[0:a]aresample=48000[i];[i][v]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]" \
+    -map "[a]" -ar 48000 "$OUT/contoh-pitch+$PITCH.wav"
+  ffmpeg -v error -y -i "$OUT/contoh-pitch+$PITCH.wav" \
+    -codec:a libmp3lame -b:a 320k "$OUT/contoh-pitch+$PITCH.mp3"
+done
+cp "$WORK/vokal-clone+7.wav" "$OUT/vokal-clone+7.wav"
+
+stage "qc"
+{
+  echo "Uji cover clone VocalSet f8 e16 x Negoro Angin reff ${SEG_START}-$((SEG_START+SEG_DUR))s"
+  echo "protect=0.5 index_rate=0.75 f0=rmvpe presence=+3dB@3.5kHz loudnorm=-14LUFS/TP-1.5"
+  for PITCH in 7 12; do
+    echo "-- contoh-pitch+$PITCH.mp3"
+    ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 "$OUT/contoh-pitch+$PITCH.mp3"
+    ffmpeg -i "$OUT/contoh-pitch+$PITCH.mp3" -af loudnorm=print_format=json -f null - 2>&1 | tail -n 15
+    ffmpeg -i "$OUT/contoh-pitch+$PITCH.mp3" -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume'
+  done
+} > "$OUT/qc-uji-cover.txt" 2>&1
+cat "$OUT/qc-uji-cover.txt"
+echo "== Uji cover selesai =="
