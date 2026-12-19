@@ -5,7 +5,7 @@
 # workflow Render Pro Paralel (matrix daftar, max-parallel 6).
 # Segmen ditentukan env NAMA dari workflow (bintang-seg1..3):
 #   seg1 0-73,04s | seg2 73,04-146,04s | seg3 146,04-219,04s
-# Tiap job: Demucs+RVC pitch +7 + instrumental transpose +7 sekunci, index 0,80 protect 0,5, mix cewe fiber tebal bold gritty sedikit smoky disesuaikan cewe: formant turun 6%, dada cewe 160/250/380Hz, cabang fiber 180-2800Hz -8dB, double badan -7dB, artikulasi tegas anti-sumbing, belting, dinamika, penyatuan detail satu ruang+visual senja
+# Tiap job: Demucs+RVC pitch +7 + instrumental transpose +7 sekunci, index 0,82 protect 0,48, mix cewe fiber LEBIH tebal bold gritty sedikit smoky disesuaikan cewe: formant turun 9%, dada cewe 150/240/360Hz diperkuat, cabang fiber 160-3200Hz -6dB, double badan -5,5dB, artikulasi tegas anti-sumbing, belting lebih berani, vokal lebih kedengaran menyatu, dinamika, penyatuan detail satu ruang+visual senja
 # untuk segmennya, dengan pad konteks 2 detik di kedua sisi (kecuali ujung
 # lagu) supaya sambungan mulus; hasil audio segmen dilebihkan ekor 0,2s
 # untuk crossfade saat gabung. TANPA loudnorm per segmen: mix diturunkan
@@ -240,14 +240,14 @@ rm -f "$CHUNK_DIR"/out-*.wav
 i=0; total=$(ls "$CHUNK_DIR"/in-*.wav | wc -l)
 for src in "$CHUNK_DIR"/in-*.wav; do
   i=$((i+1)); dst="${src/in-/out-}"
-  echo "RVC pitch +7 cewe index 0.80 protect 0.5 rms-mix 0.15 $i/$total: $(basename "$src") -> $(basename "$dst")"
+  echo "RVC pitch +7 cewe index 0.82 protect 0.48 rms-mix 0.15 $i/$total: $(basename "$src") -> $(basename "$dst")"
   python -m infer.cli \
     --model vocalset-f8-wanita_e16_s832.pth \
     --pitch 7 \
     --f0-method rmvpe \
     --index "$PWD/assets/indices/added_IVF713_Flat_nprobe_1_vocalset-f8-wanita_v2.index" \
-    --index-rate 0.80 \
-    --protect 0.5 \
+    --index-rate 0.82 \
+    --protect 0.48 \
     --rms-mix-rate 0.15 \
     --resample-sr 0 \
     --overwrite \
@@ -261,30 +261,31 @@ ffmpeg -v error -y -f concat -safe 0 -i "$WORK/concat-clone.txt" -c:a pcm_s16le 
 [ -s "$WORK/vokal-clone-melayu-b.wav" ] || { echo "ABORT: vokal clone kosong"; exit 1; }
 ffprobe -v error -show_entries format=duration -of csv=p=0 "$WORK/vokal-clone-melayu-b.wav"
 
-stage "mix-cewe-bold-fiber-tebal-belting-penyatuan"
-# Versi cewe penuh atas perintah Anwar 19 Des 17:23 WITA,
-# dari standar fiber tebal pria commit 580015f, disesuaikan:
-# RVC pitch +7 dan instrumental +7 sekunci tempo tetap.
-# Formant hanya turun 6% (0,94 lalu 1,0638298) supaya fiber
-# tebal tanpa menggelapkan/memasculinkan register cewe.
-# Dada cewe: highpass 80Hz, 160Hz +3,5, 250Hz +3,0,
-# 380Hz +2,2, 550Hz +1,2dB. Anti-sumbing 700/1000/1300/
-# 1600Hz dikurangi, presence 2,5k +2,0, 3k +2,8, 4,5k
-# +1,8dB, lowpass 9,5kHz, vibrato 5,6Hz depth 0,06.
-# Cabang fiber 180-2800Hz saturasi 0,66/0,88 level -8dB
-# tanpa delay; double badan 120-1400Hz delay 9|13ms -7dB;
-# grit utama 0,70/0,90, kompresor -20dB ratio 2,8,
-# kompensasi -8,8dB. Vokal asli pria dinaikkan +7 lalu
-# dicampur 17dB di bawah clone untuk napas saja.
-# Penyatuan detail dipertahankan: ruang sama pantulan murni
-# in_gain=0, room-send musik 0,22, pocket musik disesuaikan
-# key +7, sidechain key 350-4000Hz 0,024/3,4, glue sama.
-# Level clone verse +1,0 chorus +5,6dB, belting lantang,
-# dinamika lembut-meledak. Mix -9dB pra-mastering.
+stage "mix-cewe-fiber-lebih-tebal-dada-padat-belting-berani"
+# Revisi atas penilaian Anwar 19 Des 17:46 WITA: versi cewe
+# masih kurang. Perkuat fiber/badan/audibilitas/belting tanpa
+# memasculinkan register cewe: pitch RVC +7 dan instrumental
+# +7 tetap sekunci, formant turun 9% (0,91 lalu 1,0989011),
+# bukan 18% standar pria. Dada cewe diperkuat: highpass 75Hz,
+# 150Hz +4,6, 240Hz +4,0, 360Hz +3,0, 520Hz +1,6dB.
+# Anti-sumbing 700/1000/1300/1600Hz dipertegas, presence
+# 2,5k +2,4, 3k +3,2, 4,5k +2,0dB, lowpass 9kHz,
+# vibrato 5,6Hz depth 0,07. Cabang fiber 160-3200Hz
+# saturasi 0,62/0,94 level -6dB tanpa delay; double badan
+# 110-1600Hz delay 8|12ms saturasi 0,64/0,84 level -5,5dB;
+# grit utama 0,66/0,95, kompresor -20dB ratio 3,0 makeup 1,8,
+# kompensasi -10,4dB. Vokal asli pria +7 dicampur 16dB di
+# bawah clone untuk napas/serat manusiawi saja.
+# Penyatuan diperdalam: ruang sama pantulan murni in_gain=0
+# wet sedikit lebih kering agar vokal maju, room-send musik
+# 0,22, pocket low-mid/artikulasi musik diperdalam, sidechain
+# key 350-4000Hz 0,020/3,8, glue bersama. Level clone
+# verse +1,4 chorus +6,2dB, belting lebih berani, musik
+# verse -2,2 chorus -0,9dB. Mix -9dB pra-mastering.
 if ffmpeg -hide_banner -filters 2>/dev/null | grep -q ' rubberband '; then
-  echo "formant fiber lebih tebal dada dominan: rubberband pitch 0.94 shifted + 1.0638298 preserved"
+  echo "formant cewe fiber lebih tebal dada padat: rubberband pitch 0.91 shifted + 1.0989011 preserved"
   ffmpeg -v error -y -i "$WORK/vokal-clone-melayu-b.wav" \
-    -af "rubberband=pitch=0.94:formant=shifted,rubberband=pitch=1.0638298:formant=preserved,aresample=48000" \
+    -af "rubberband=pitch=0.91:formant=shifted,rubberband=pitch=1.0989011:formant=preserved,aresample=48000" \
     -ar 48000 -ac 2 -c:a pcm_s16le "$WORK/vokal-clone-tenggorokan.wav"
 else
   echo "formant tenggorokan: rubberband tidak ada, geser warna via EQ saja"
@@ -292,7 +293,7 @@ else
 fi
 [ -s "$WORK/vokal-clone-tenggorokan.wav" ] || { echo "ABORT: vokal tenggorokan kosong"; exit 1; }
 ffmpeg -v error -y -i "$INST_ASLI" -i "$WORK/vokal-clone-tenggorokan.wav" -i "$VOCALS_ASLI" \
-  -filter_complex "[1:a]aresample=48000,highpass=f=80,lowshelf=f=160:t=q:w=0.7:g=3.5,equalizer=f=250:t=q:w=0.9:g=3.0,equalizer=f=380:t=q:w=1:g=2.2,equalizer=f=550:t=q:w=1:g=1.2,equalizer=f=700:t=q:w=1.1:g=-1.2,equalizer=f=1000:t=q:w=1.1:g=-1.6,equalizer=f=1300:t=q:w=1.1:g=-1.8,equalizer=f=1600:t=q:w=1.2:g=-1.0,vibrato=f=5.6:d=0.06,asplit=4[vpre][vbody0][vfiber0][vkey0];[vpre]asoftclip=type=tanh:threshold=0.70:output=1:param=0.90:oversample=2,acompressor=threshold=-20dB:ratio=2.8:attack=20:release=280:makeup=1.7[vmain];[vbody0]highpass=f=120,lowpass=f=1400:poles=1,adelay=9|13,asoftclip=type=tanh:threshold=0.68:output=1:param=0.78:oversample=2,volume=-7dB[vbody];[vfiber0]highpass=f=180,lowpass=f=2800:poles=1,asoftclip=type=tanh:threshold=0.66:output=1:param=0.88:oversample=2,volume=-8dB[vfiber];[vmain][vbody][vfiber]amix=inputs=3:duration=first:normalize=0,volume=-8.8dB,deesser=i=0.35:m=0.5:f=0.5,equalizer=f=2500:t=q:w=1:g=2.0,equalizer=f=3000:t=q:w=1:g=2.8,equalizer=f=4500:t=q:w=1:g=1.8,lowpass=f=9500:poles=1,asplit=3[vdry][vearly0][vtail0];[vearly0]highpass=f=250,lowpass=f=4500:poles=1,adelay=23|31,aecho=0:0.9:29|47|67|89:0.20|0.15|0.11|0.08,volume='if(lt(t+$PROC_START\,60)\,0.40\,if(gt(t+$PROC_START\,70)\,0.50\,0.40+0.10*(t+$PROC_START-60)/10))':eval=frame[vearly];[vtail0]highpass=f=200,lowpass=f=3600:poles=1,adelay=95|107,aecho=0:0.9:113|167|229|307|397:0.13|0.10|0.075|0.05|0.035,volume='if(lt(t+$PROC_START\,60)\,0.42\,if(gt(t+$PROC_START\,70)\,0.60\,0.42+0.18*(t+$PROC_START-60)/10))':eval=frame[vtail];[vkey0]highpass=f=350,lowpass=f=4000:poles=1,volume=1.2[vkey];[vdry][vearly][vtail]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.89:level=false:latency=true,volume='pow(10\,if(lt(t+$PROC_START\,60)\,1.0\,if(gt(t+$PROC_START\,70)\,5.6\,1.0+(4.6)*(t+$PROC_START-60)/10))/20)':eval=frame[v];[2:a]aresample=48000,highpass=f=70,lowpass=f=7000:poles=1,volume='pow(10\,if(lt(t+$PROC_START\,60)\,-16.0\,if(gt(t+$PROC_START\,70)\,-11.4\,-16.0+(4.6)*(t+$PROC_START-60)/10))/20)':eval=frame[orig];[0:a]aresample=48000,highpass=f=30,equalizer=f=220:t=q:w=0.9:g=-1.2,equalizer=f=340:t=q:w=0.9:g=-1.8,equalizer=f=550:t=q:w=1:g=-1.0,equalizer=f=1100:t=q:w=1.1:g=-1.0,equalizer=f=2500:t=q:w=1.2:g=-1.8,equalizer=f=3500:t=q:w=1.2:g=-1.5,equalizer=f=5000:t=q:w=1:g=-0.8,volume='pow(10\,if(lt(t+$PROC_START\,60)\,-2.0\,if(gt(t+$PROC_START\,70)\,-0.7\,-2.0+(1.3)*(t+$PROC_START-60)/10))/20)':eval=frame,asplit=2[imain][iroom0];[iroom0]highpass=f=250,lowpass=f=4500:poles=1,adelay=23|31,aecho=0:0.9:29|47|67|89:0.20|0.15|0.11|0.08,volume=0.22[iroom];[imain][iroom]amix=inputs=2:duration=first:normalize=0[imix];[imix][vkey]sidechaincompress=threshold=0.024:ratio=3.4:attack=10:release=280:knee=4:detection=rms:link=average:makeup=1[iduck];[iduck][v][orig]amix=inputs=3:duration=first:normalize=0,asoftclip=type=tanh:threshold=0.92:output=4:param=0.45:oversample=2,acompressor=threshold=-20dB:ratio=1.5:attack=45:release=320:knee=4:makeup=1.15,volume=-9dB,apad,asetpts=N/SR/TB,atrim=$PAD_LEFT:$(python3 -c "print($PAD_LEFT+$SEG_DUR+$TAIL)"),asetpts=N/SR/TB[a]" \
+  -filter_complex "[1:a]aresample=48000,highpass=f=75,lowshelf=f=150:t=q:w=0.7:g=4.6,equalizer=f=240:t=q:w=0.9:g=4.0,equalizer=f=360:t=q:w=1:g=3.0,equalizer=f=520:t=q:w=1:g=1.6,equalizer=f=700:t=q:w=1.1:g=-1.6,equalizer=f=1000:t=q:w=1.1:g=-2.0,equalizer=f=1300:t=q:w=1.1:g=-2.2,equalizer=f=1600:t=q:w=1.2:g=-1.3,vibrato=f=5.6:d=0.07,asplit=4[vpre][vbody0][vfiber0][vkey0];[vpre]asoftclip=type=tanh:threshold=0.66:output=1:param=0.95:oversample=2,acompressor=threshold=-20dB:ratio=3.0:attack=18:release=270:makeup=1.8[vmain];[vbody0]highpass=f=110,lowpass=f=1600:poles=1,adelay=8|12,asoftclip=type=tanh:threshold=0.64:output=1:param=0.84:oversample=2,volume=-5.5dB[vbody];[vfiber0]highpass=f=160,lowpass=f=3200:poles=1,asoftclip=type=tanh:threshold=0.62:output=1:param=0.94:oversample=2,volume=-6dB[vfiber];[vmain][vbody][vfiber]amix=inputs=3:duration=first:normalize=0,volume=-10.4dB,deesser=i=0.35:m=0.5:f=0.5,equalizer=f=2500:t=q:w=1:g=2.4,equalizer=f=3000:t=q:w=1:g=3.2,equalizer=f=4500:t=q:w=1:g=2.0,lowpass=f=9000:poles=1,asplit=3[vdry][vearly0][vtail0];[vearly0]highpass=f=250,lowpass=f=4500:poles=1,adelay=23|31,aecho=0:0.9:29|47|67|89:0.20|0.15|0.11|0.08,volume='if(lt(t+$PROC_START\,60)\,0.36\,if(gt(t+$PROC_START\,70)\,0.46\,0.36+0.10*(t+$PROC_START-60)/10))':eval=frame[vearly];[vtail0]highpass=f=200,lowpass=f=3600:poles=1,adelay=95|107,aecho=0:0.9:113|167|229|307|397:0.13|0.10|0.075|0.05|0.035,volume='if(lt(t+$PROC_START\,60)\,0.38\,if(gt(t+$PROC_START\,70)\,0.55\,0.38+0.17*(t+$PROC_START-60)/10))':eval=frame[vtail];[vkey0]highpass=f=350,lowpass=f=4000:poles=1,volume=1.3[vkey];[vdry][vearly][vtail]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.89:level=false:latency=true,volume='pow(10\,if(lt(t+$PROC_START\,60)\,1.4\,if(gt(t+$PROC_START\,70)\,6.2\,1.4+(4.8)*(t+$PROC_START-60)/10))/20)':eval=frame[v];[2:a]aresample=48000,highpass=f=70,lowpass=f=7000:poles=1,volume='pow(10\,if(lt(t+$PROC_START\,60)\,-14.6\,if(gt(t+$PROC_START\,70)\,-9.8\,-14.6+(4.8)*(t+$PROC_START-60)/10))/20)':eval=frame[orig];[0:a]aresample=48000,highpass=f=30,equalizer=f=220:t=q:w=0.9:g=-1.6,equalizer=f=340:t=q:w=0.9:g=-2.3,equalizer=f=550:t=q:w=1:g=-1.4,equalizer=f=1100:t=q:w=1.1:g=-1.4,equalizer=f=2500:t=q:w=1.2:g=-2.2,equalizer=f=3500:t=q:w=1.2:g=-1.9,equalizer=f=5000:t=q:w=1:g=-1.0,volume='pow(10\,if(lt(t+$PROC_START\,60)\,-2.2\,if(gt(t+$PROC_START\,70)\,-0.9\,-2.2+(1.3)*(t+$PROC_START-60)/10))/20)':eval=frame,asplit=2[imain][iroom0];[iroom0]highpass=f=250,lowpass=f=4500:poles=1,adelay=23|31,aecho=0:0.9:29|47|67|89:0.20|0.15|0.11|0.08,volume=0.22[iroom];[imain][iroom]amix=inputs=2:duration=first:normalize=0[imix];[imix][vkey]sidechaincompress=threshold=0.020:ratio=3.8:attack=9:release=270:knee=4:detection=rms:link=average:makeup=1[iduck];[iduck][v][orig]amix=inputs=3:duration=first:normalize=0,asoftclip=type=tanh:threshold=0.92:output=4:param=0.45:oversample=2,acompressor=threshold=-20dB:ratio=1.5:attack=45:release=320:knee=4:makeup=1.15,volume=-9dB,apad,asetpts=N/SR/TB,atrim=$PAD_LEFT:$(python3 -c "print($PAD_LEFT+$SEG_DUR+$TAIL)"),asetpts=N/SR/TB[a]" \
   -map "[a]" -ar 48000 "$OUT/bintang-seg$SEG_IDX-mix.wav"
 cp "$OUT/bintang-seg$SEG_IDX-mix.wav" "$WORK/cover-audio-master.wav"
 
@@ -479,7 +480,7 @@ ffmpeg -y -v error -stats \
 
 stage "qc"
 {
-  echo "Segmen $SEG_IDX cover Bintang di Surga VERSI CEWE fiber tebal: RVC pitch +7 instrumental transpose +7 sekunci index 0.80 protect 0.5 rms-mix 0.15 formant turun 6% dada cewe160+3.5/250+3.0/380+2.2 anti-sumbing cabang fiber 180-2800Hz -8dB double badan -7dB presence3k+2.8 lowpass9.5k vibrato5.6Hz/0.06 vokal+1.0/+5.6 orig+7-17dB penyatuan detail ruang sama sidechain0.024/3.4 glue, global $SEG_START +$SEG_DUR dari $TOTAL_DUR, mix -9dB pra-mastering"
+  echo "Segmen $SEG_IDX cover Bintang di Surga VERSI CEWE fiber LEBIH tebal revisi kurang: RVC pitch +7 instrumental transpose +7 sekunci index 0.82 protect 0.48 rms-mix 0.15 formant turun 9% dada cewe150+4.6/240+4.0/360+3.0 anti-sumbing cabang fiber 160-3200Hz -6dB double badan -5.5dB presence3k+3.2 lowpass9k vibrato5.6Hz/0.07 vokal+1.4/+6.2 orig+7-16dB pocket musik diperdalam penyatuan detail ruang sama sidechain0.020/3.8 glue, global $SEG_START +$SEG_DUR dari $TOTAL_DUR, mix -9dB pra-mastering"
   echo "transpose: $(cat "$WORK/transpose-method.txt")"
   ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate -of default=noprint_wrappers=1 "$OUT/bintang-seg$SEG_IDX.mp4"
   echo "-- loudnorm terukur audio cover"
