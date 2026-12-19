@@ -5,7 +5,7 @@
 # workflow Render Pro Paralel (matrix daftar, max-parallel 6).
 # Segmen ditentukan env NAMA dari workflow (bintang-seg1..3):
 #   seg1 0-73,04s | seg2 73,04-146,04s | seg3 146,04-219,04s
-# Tiap job: Demucs+RVC pitch +1 + instrumental transpose +1 sekunci register cewe dewasa DEEP (verdict Anwar 19 Des 19:43: masih kurang halus banget, suara deep), index 0,74 protect 0,55, vokal super halus banget gemulai legato mengalir, tanpa rasp kasar, saturasi sangat-sangat lembut, vibrato gemulai halus 4,5Hz, fiber tebal halus bukan kasar, formant turun 20% dewasa deep; ANTI-KARAOKE dipertahankan: clone duduk di dalam musik, napas vokal asli +1 perekat, SATU bus pantulan bersama persis untuk vokal+asli+musik, pocket musik dangkal, sidechain lembut, glue bersama halus, anti-sumbing/mendem/nempel, visual senja
+# Tiap job: Demucs+RVC pitch +1 + instrumental transpose +1 sekunci register cewe dewasa DEEP (verdict Anwar 19 Des 19:43: masih kurang halus banget, suara deep), index 0,74 protect 0,5, vokal super halus banget gemulai legato mengalir, tanpa rasp kasar, saturasi sangat-sangat lembut, vibrato gemulai halus 4,5Hz, fiber tebal halus bukan kasar, formant turun 20% dewasa deep; ANTI-KARAOKE dipertahankan: clone duduk di dalam musik, napas vokal asli +1 perekat, SATU bus pantulan bersama persis untuk vokal+asli+musik, pocket musik dangkal, sidechain lembut, glue bersama halus, anti-sumbing/mendem/nempel, visual senja
 # untuk segmennya, dengan pad konteks 2 detik di kedua sisi (kecuali ujung
 # lagu) supaya sambungan mulus; hasil audio segmen dilebihkan ekor 0,2s
 # untuk crossfade saat gabung. TANPA loudnorm per segmen: mix diturunkan
@@ -241,14 +241,14 @@ rm -f "$CHUNK_DIR"/out-*.wav
 i=0; total=$(ls "$CHUNK_DIR"/in-*.wav | wc -l)
 for src in "$CHUNK_DIR"/in-*.wav; do
   i=$((i+1)); dst="${src/in-/out-}"
-  echo "RVC pitch +1 cewe deep super halus banget gemulai index 0.74 protect 0.55 rms-mix 0.25 $i/$total: $(basename "$src") -> $(basename "$dst")"
+  echo "RVC pitch +1 cewe deep super halus banget gemulai index 0.74 protect 0.5 rms-mix 0.25 $i/$total: $(basename "$src") -> $(basename "$dst")"
   python -m infer.cli \
     --model vocalset-f8-wanita_e16_s832.pth \
     --pitch 1 \
     --f0-method rmvpe \
     --index "$PWD/assets/indices/added_IVF713_Flat_nprobe_1_vocalset-f8-wanita_v2.index" \
     --index-rate 0.74 \
-    --protect 0.55 \
+    --protect 0.5 \
     --rms-mix-rate 0.25 \
     --resample-sr 0 \
     --overwrite \
@@ -481,7 +481,7 @@ ffmpeg -y -v error -stats \
 
 stage "qc"
 {
-  echo "Segmen $SEG_IDX cover Bintang di Surga VERSI CEWE DEEP SUPER HALUS BANGET GEMULAI (verdict Anwar kurang halus banget, suara deep): RVC pitch +1 instrumental transpose +1 sekunci index 0.74 protect 0.55 rms-mix 0.25 formant turun20% saturasi sangat lembut0.88/0.18 fiber halus-6dB double-6dB vibrato gemulai4.5Hz/0.06 legato kompresor1.8 presence3k+0.9 lowpass6.0k deesser0.55 ANTI-KARAOKE clone-1.5/+2.0 dalam musik-1.2/-0.2 orig+1 perekat-8.5/-5.0 satu bus pantulan send0.46/0.46/0.38 return0.64/0.70 sidechain0.032/2.0 glue sangat halus0.92/0.20+komp1.4, global $SEG_START +$SEG_DUR dari $TOTAL_DUR, mix -9dB pra-mastering"
+  echo "Segmen $SEG_IDX cover Bintang di Surga VERSI CEWE DEEP SUPER HALUS BANGET GEMULAI (verdict Anwar kurang halus banget, suara deep): RVC pitch +1 instrumental transpose +1 sekunci index 0.74 protect 0.5 rms-mix 0.25 formant turun20% saturasi sangat lembut0.88/0.18 fiber halus-6dB double-6dB vibrato gemulai4.5Hz/0.06 legato kompresor1.8 presence3k+0.9 lowpass6.0k deesser0.55 ANTI-KARAOKE clone-1.5/+2.0 dalam musik-1.2/-0.2 orig+1 perekat-8.5/-5.0 satu bus pantulan send0.46/0.46/0.38 return0.64/0.70 sidechain0.032/2.0 glue sangat halus0.92/0.20+komp1.4, global $SEG_START +$SEG_DUR dari $TOTAL_DUR, mix -9dB pra-mastering"
   echo "transpose: $(cat "$WORK/transpose-method.txt")"
   ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate -of default=noprint_wrappers=1 "$OUT/bintang-seg$SEG_IDX.mp4"
   echo "-- loudnorm terukur audio cover"
